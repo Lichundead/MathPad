@@ -20,6 +20,16 @@
         touch-action: pan-y;
         -webkit-tap-highlight-color: transparent;
     }
+
+    /* html2canvas mide la linea base de cada fuente con un <img> de 1px que cuelga
+       de un <div> hijo del <body> y tiene que quedar en linea con el texto. El
+       preflight pone img{display:block}: el <img> bajaba a la linea siguiente, la
+       medida salia una linea de mas y todo el texto se pintaba ~13px abajo. Por
+       eso la barra de fraccion tachaba el numerador en el PDF y el PNG, y lo
+       mismo \hline o \boxed. La app no tiene otras <img>. */
+    body > div > img {
+        display: inline;
+    }
 }
 
 @layer components {
@@ -233,6 +243,32 @@
         display: none;
     }
 
+    /* Casillas del PDF de varios procedimientos */
+    .dialog-list {
+        max-height: 50vh;
+        overflow-y: auto;
+        margin-bottom: 16px;
+    }
+
+    .dialog-list[hidden] {
+        display: none;
+    }
+
+    .dialog-check {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;        /* objetivo tactil */
+        font-size: 0.95rem;
+    }
+
+    .dialog-check input {
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+        accent-color: #2563eb;
+    }
+
     .dialog-actions {
         display: flex;
         justify-content: flex-end;
@@ -287,15 +323,6 @@
         padding: 10px 0;
         border-bottom: 1px solid #eef2f7;
         font-size: 20px;
-    }
-
-    /* Codigo LaTeX bajo cada ecuacion en el PDF (opcional) */
-    .capture-tex {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 13px;
-        color: #6b7280;
-        margin-top: 4px;
-        word-break: break-all;
     }
 
     /* touch-action:none solo en el asidero: el resto de la linea sigue haciendo

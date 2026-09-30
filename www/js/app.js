@@ -87,6 +87,83 @@ function buildExportName(studentCode, docName, ext, today) {
     return `${truncateBytes(base, 255 - ext.length - 1)}.${ext}`;
 }
 
+// Un renglon por linea con contenido, con el mismo numero que en el editor. La usan
+// «Evaluar» y la seccion de texto del PDF: la IA recibe exactamente lo mismo.
+function promptLines(lines) {
+    return lines
+        .map((l, i) => [l, i + 1])
+        .filter(([l]) => l.rawText && l.rawText.trim() !== '')
+        .map(([l, n]) => l.type === 'text'
+            ? `[Línea ${n}] (Texto): ${l.rawText}`
+            : `[Línea ${n}] (Ecuación): $$ ${l.rawText} $$`);
+}
+
+// Los elegidos (indices), en el orden del selector y sin los vacios: una pagina con
+// solo el titulo no le sirve a nadie. Pura para comprobar que no se pierde ninguno.
+function docsForPdf(docs, picked) {
+    return docs.filter((d, i) => picked.includes(i) && promptLines(d.lines).length > 0);
+}
+
+// Las fuentes estandar de jsPDF son Latin-1: tildes y ñ salen bien, pero una θ
+// rompe la linea entera. Las letras del teclado vuelven a su comando LaTeX
+// (θ -> \theta, que la IA lee igual) y lo que no tenga equivalente queda en «?».
+function toLatin1(text, latexOf) {
+    return String(text).replace(/[^\u0000-ÿ]/gu, (ch, i, s) => {
+        const cmd = (latexOf[ch] || '').replace(/\{#\?\}|\[#\?\]/g, '');
+        if (!cmd) return '?';
+        return /[A-Za-z]/.test(s[i + ch.length] || '') ? cmd + ' ' : cmd;   // \theta x, no \thetax
+    });
+}
+
+const PDF_MARGIN = 36;
+
+// Seccion 1 (docente): cada procedimiento en pagina nueva, con su nombre y la
+// imagen que pinta addRendered. Seccion 2 (IA), solo con withLatex: todo el
+// LaTeX como texto real, con los mismos numeros de linea. addRendered la pone
+// quien llama: html2canvas en el navegador, un sustituto en check.mjs.
+async function writePdf(pdf, { docs, studentCode, withLatex, latexOf, addRendered }) {
+    const W = pdf.internal.pageSize.getWidth() - PDF_MARGIN * 2;
+    const bottom = pdf.internal.pageSize.getHeight() - PDF_MARGIN;
+    let y = PDF_MARGIN;
+
+    const write = (text, size, font = 'helvetica', style = 'normal') => {
+        pdf.setFont(font, style);
+        pdf.setFontSize(size);
+        for (const line of pdf.splitTextToSize(toLatin1(text, latexOf), W)) {
+            if (y + size > bottom) {
+                pdf.addPage();
+                y = PDF_MARGIN;
+            }
+            pdf.text(line, PDF_MARGIN, y, { baseline: 'top' });
+            y += size * 1.3;
+        }
+        y += size * 0.4;
+    };
+    const newPage = () => {
+        pdf.addPage();
+        y = PDF_MARGIN;
+    };
+
+    for (const [i, doc] of docs.entries()) {
+        if (i > 0) newPage();
+        if (i === 0 && withLatex) write('Sección 1 · Para el docente', 16, 'helvetica', 'bold');
+        write(doc.name, 14, 'helvetica', 'bold');
+        if (studentCode) write(`Estudiante: ${studentCode}`, 10);
+        await addRendered(pdf, doc, y);
+    }
+
+    if (!withLatex) return;
+    newPage();
+    write('Sección 2 · Para el asistente de IA', 16, 'helvetica', 'bold');
+    write('El mismo contenido de la sección 1 como texto. Los números de línea coinciden.', 10);
+    if (studentCode) write(`Estudiante: ${studentCode}`, 10, 'courier');
+    for (const doc of docs) {
+        y += 6;
+        write(`== ${doc.name} ==`, 11, 'courier', 'bold');
+        promptLines(doc.lines).forEach(l => write(l, 10, 'courier'));
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
 
     // --- Estado ---
@@ -120,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dialogBackdrop = document.getElementById('dialog-backdrop');
     const dialogTitle = document.getElementById('dialog-title');
     const dialogInput = document.getElementById('dialog-input');
+    const dialogList = document.getElementById('dialog-list');
     const dialogOk = document.getElementById('dialog-ok');
     const dialogCancel = document.getElementById('dialog-cancel');
     const btnPdf = document.getElementById('btn-pdf');
@@ -214,14 +292,37 @@ document.addEventListener('DOMContentLoaded', () => {
         resolver(resultado);
     }
 
-    // value === null: dialogo de confirmar, sin campo de texto.
-    function askDialog(titulo, value, okLabel) {
+    // Lo que devuelve el dialogo al cerrarse: el texto, true/false al confirmar o,
+    // con casillas, los indices marcados. Cancelar da null (texto) o false.
+    function dialogValue(ok) {
+        if (!ok) return dialogInput.hidden ? false : null;
+        if (!dialogList.hidden) {
+            return [...dialogList.querySelectorAll('input')].flatMap((c, i) => c.checked ? [i] : []);
+        }
+        return dialogInput.hidden ? true : dialogInput.value.trim();
+    }
+
+    // value === null: dialogo de confirmar, sin campo de texto. items: una casilla
+    // marcada por cada nombre.
+    function askDialog(titulo, value, okLabel, items = null) {
         closeDialog(null);               // nunca dos abiertos a la vez
         return new Promise((resolve) => {
             dialogResolve = resolve;
             dialogTitle.textContent = titulo;
             dialogInput.hidden = value === null;
             dialogInput.value = value === null ? '' : value;
+            dialogList.hidden = !items;
+            dialogList.innerHTML = '';
+            (items || []).forEach(name => {
+                const label = document.createElement('label');
+                label.className = 'dialog-check';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.checked = true;
+                box.addEventListener('change', syncDialogOk);
+                label.append(box, name);
+                dialogList.appendChild(label);
+            });
             dialogOk.textContent = okLabel || 'Aceptar';
             dialogBackdrop.hidden = false;
             syncDialogOk();
@@ -238,33 +339,35 @@ document.addEventListener('DOMContentLoaded', () => {
     const askText = (titulo, value) => askDialog(titulo, value === undefined ? '' : value, 'Guardar');
     const askConfirm = (titulo) => askDialog(titulo, null, 'Borrar');
 
-    // Un nombre vacio no sirve: se deshabilita el boton en vez de aceptarlo.
+    // Un nombre vacio o ninguna casilla no sirven: se deshabilita el boton.
     function syncDialogOk() {
-        dialogOk.disabled = !dialogInput.hidden && dialogInput.value.trim() === '';
+        dialogOk.disabled = (!dialogInput.hidden && dialogInput.value.trim() === '') ||
+            (!dialogList.hidden && !dialogList.querySelector('input:checked'));
     }
 
     dialogInput.addEventListener('input', syncDialogOk);
-    dialogOk.addEventListener('click', () => closeDialog(dialogInput.hidden ? true : dialogInput.value.trim()));
-    dialogCancel.addEventListener('click', () => closeDialog(dialogInput.hidden ? false : null));
+    dialogOk.addEventListener('click', () => closeDialog(dialogValue(true)));
+    dialogCancel.addEventListener('click', () => closeDialog(dialogValue(false)));
 
     // Tocar fuera cierra; el clic en el propio dialogo no burbujea hasta aqui.
     dialogBackdrop.addEventListener('pointerdown', (e) => {
-        if (e.target === dialogBackdrop) closeDialog(dialogInput.hidden ? false : null);
+        if (e.target === dialogBackdrop) closeDialog(dialogValue(false));
     });
 
     dialogBackdrop.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            closeDialog(dialogInput.hidden ? false : null);
+            closeDialog(dialogValue(false));
             return;
         }
         if (e.key === 'Enter' && !dialogOk.disabled) {
             e.preventDefault();
-            closeDialog(dialogInput.hidden ? true : dialogInput.value.trim());
+            closeDialog(dialogValue(true));
             return;
         }
         if (e.key !== 'Tab') return;
         // Foco atrapado: el tabulador solo circula entre los controles del dialogo.
-        const focusables = [dialogInput, dialogCancel, dialogOk].filter(el => !el.hidden);
+        const focusables = [dialogInput, ...dialogList.querySelectorAll('input'), dialogCancel, dialogOk]
+            .filter(el => !el.hidden);
         const i = focusables.indexOf(document.activeElement);
         const paso = e.shiftKey ? -1 : 1;
         focusables[(i + paso + focusables.length) % focusables.length].focus();
@@ -306,6 +409,16 @@ document.addEventListener('DOMContentLoaded', () => {
             currentDoc().name = nuevo;
             renderDocMenu();
             save();
+        });
+
+        // Casillas y no «exportar todos» a secas: en el taller conviven los ejercicios
+        // terminados con borradores. Salen todas marcadas, asi que exportar todo
+        // sigue siendo un solo toque.
+        opcion('📄 PDF de varios…', async () => {
+            closeDocMenu();
+            save();
+            const picked = await askDialog('Procedimientos para el PDF', null, 'Exportar', docs.map(d => d.name));
+            if (picked) exportPdf(picked);
         });
 
         opcion('➕ Nuevo…', async () => {
@@ -619,17 +732,7 @@ document.addEventListener('DOMContentLoaded', () => {
             promptText += `Estudiante: ${studentCode}\n\n`;
         }
 
-        linesData.forEach((line, index) => {
-            if (line.rawText && line.rawText.trim() !== '') {
-                if (line.type === 'text') {
-                    promptText += `[Línea ${index + 1}] (Texto): ${line.rawText}\n`;
-                } else {
-                    promptText += `[Línea ${index + 1}] (Ecuación): $$ ${line.rawText} $$\n`;
-                }
-            }
-        });
-
-        return promptText;
+        return promptText + promptLines(linesData).map(l => l + '\n').join('');
     }
 
     // Capacitor sirve por https://localhost y `npm run serve` por http://localhost:
@@ -662,9 +765,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- Compartir como imagen ---
     // html2canvas NO ve dentro del Shadow DOM de MathLive, así que reconstruimos
     // el procedimiento con KaTeX (DOM normal) en un lienzo oculto y capturamos eso.
-    function buildCaptureStage(withLatex) {
+    function buildCaptureStage(lines) {
         captureStage.innerHTML = '';
-        linesData.forEach((lineObj, index) => {
+        lines.forEach((lineObj, index) => {
             if (!lineObj.rawText || !lineObj.rawText.trim()) return;
 
             const row = document.createElement('div');
@@ -680,21 +783,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 body.style.color = '#374151';
             } else {
                 try {
+                    // output 'html': sin la copia MathML oculta. html2canvas no
+                    // respeta el clip que la esconde y la pintaba encima.
                     body.innerHTML = katex.renderToString(lineObj.rawText, {
                         throwOnError: false,
                         displayMode: true,
+                        output: 'html',
                         macros: { '\\placeholder': '\\square' }
                     });
                 } catch (e) {
                     body.textContent = lineObj.rawText;
                 }
-            }
-
-            if (withLatex && lineObj.type !== 'text') {
-                const tex = document.createElement('div');
-                tex.className = 'capture-tex';
-                tex.textContent = lineObj.rawText;
-                body.appendChild(tex);
             }
 
             row.appendChild(num);
@@ -703,10 +802,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function exportName(ext) {
+    function exportName(ext, name = currentDoc()?.name ?? '') {
         return buildExportName(
             studentCodeInput.value,
-            currentDoc()?.name ?? '',
+            name,
             ext,
             new Date().toISOString().slice(0, 10)
         );
@@ -754,8 +853,8 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast(fileName.endsWith('.pdf') ? 'PDF descargado' : 'Imagen descargada');
     }
 
-    async function renderCanvas(withLatex = false) {
-        buildCaptureStage(withLatex);
+    async function renderCanvas(lines) {
+        buildCaptureStage(lines);
         await new Promise(r => setTimeout(r, 250)); // deja que KaTeX pinte
         return html2canvas(captureStage, {
             backgroundColor: '#ffffff',
@@ -774,7 +873,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         showToast('Generando imagen...');
         try {
-            const canvas = await renderCanvas();
+            const canvas = await renderCanvas(linesData);
 
             canvas.toBlob(async (blob) => {
                 if (!blob) {
@@ -794,39 +893,73 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    btnPdf.addEventListener('click', async () => {
-        deactivate();
+    // Pinta el procedimiento desde `top` y corta solo entre filas: una ecuacion
+    // nunca queda partida entre dos paginas.
+    // ponytail: una sola fila mas alta que una pagina se sale por abajo; si llega a
+    // pasar, escalar ese trozo para que quepa.
+    async function addRendered(pdf, doc, top) {
+        const canvas = await renderCanvas(doc.lines);
+        const margin = PDF_MARGIN;
+        const width = pdf.internal.pageSize.getWidth() - margin * 2;
+        const bottom = pdf.internal.pageSize.getHeight() - margin;
+        const pt = width / captureStage.offsetWidth;         // puntos del PDF por px CSS
+        const k = canvas.width / captureStage.offsetWidth;   // px del lienzo por px CSS
+        const ends = [...captureStage.children].map(r => r.offsetTop + r.offsetHeight);
 
-        if (!hasContent()) {
+        const slice = (from, to, y) => {
+            const part = document.createElement('canvas');
+            part.width = canvas.width;
+            part.height = Math.ceil((to - from) * k);
+            part.getContext('2d').drawImage(canvas, 0, -from * k);
+            pdf.addImage(part.toDataURL('image/png'), 'PNG', margin, y, width, (to - from) * pt);
+        };
+
+        let from = 0;
+        let y = top;
+        ends.forEach((end, i) => {
+            const next = ends[i + 1];
+            if (next !== undefined && y + (next - from) * pt <= bottom) return;   // cabe una mas
+            slice(from, end, y);
+            if (next === undefined) return;
+            pdf.addPage();
+            y = margin;
+            from = end;
+        });
+    }
+
+    // Letra del teclado -> su LaTeX (θ -> \theta), para el texto del PDF.
+    const latexOf = Object.fromEntries([...document.querySelectorAll('.math-key[data-text]')]
+        .map(k => [k.dataset.text, k.dataset.insert]));
+
+    // picked: indices en `docs`. Un solo camino para el individual y para el lote.
+    async function exportPdf(picked) {
+        deactivate();
+        save();                          // doc.lines al dia con lo que hay en pantalla
+        const chosen = docsForPdf(docs, picked);
+        if (chosen.length === 0) {
             showToast('No hay contenido para exportar');
             return;
         }
 
         showToast('Generando PDF...');
         try {
-            const canvas = await renderCanvas(optLatex.checked);
             const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
-            const margin = 24;
-            const width = pdf.internal.pageSize.getWidth() - margin * 2;
-            const height = canvas.height * width / canvas.width;
-            const usable = pdf.internal.pageSize.getHeight() - margin * 2;
-            const img = canvas.toDataURL('image/png');
-
-            // Paginado: la misma imagen alta, desplazada hacia arriba en cada pagina.
-            // ponytail: puede partir una linea por la mitad; si molesta, paginar por
-            // filas en buildCaptureStage en vez de por pixeles.
-            pdf.addImage(img, 'PNG', margin, margin, width, height);
-            for (let offset = usable; offset < height; offset += usable) {
-                pdf.addPage();
-                pdf.addImage(img, 'PNG', margin, margin - offset, width, height);
-            }
-
-            await shareBlob(pdf.output('blob'), exportName('pdf'));
+            await writePdf(pdf, {
+                docs: chosen,
+                studentCode: studentCodeInput.value.trim(),
+                withLatex: optLatex.checked,
+                latexOf,
+                addRendered
+            });
+            const name = chosen.length === 1 ? chosen[0].name : `${chosen.length} procedimientos`;
+            await shareBlob(pdf.output('blob'), exportName('pdf', name));
         } catch (error) {
             console.error('Error al generar PDF:', error);
             showToast('Error al generar el PDF');
         }
-    });
+    }
+
+    btnPdf.addEventListener('click', () => exportPdf([docs.indexOf(currentDoc())]));
 
     // --- Teclado matemático ---
     // plainText = data-text de la tecla: su forma legible para las lineas de
@@ -910,7 +1043,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
     if (capApp) {
         capApp.addListener('backButton', () => {
-            if (dialogOpen()) return closeDialog(dialogInput.hidden ? false : null);
+            if (dialogOpen()) return closeDialog(dialogValue(false));
             if (docMenuOpen()) return closeDocMenu();
             if (!deactivate()) capApp.exitApp();
         });

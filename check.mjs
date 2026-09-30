@@ -175,4 +175,84 @@ for (const v of inserts) {
     assert.equal(ctx.isCaseLetter(v), /^[a-zñáéíóúü]$/.test(v), `isCaseLetter(${JSON.stringify(v)})`);
 }
 
-console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas`);
+// 11. Exportacion. El bug de la barra de fraccion no era el grosor del borde:
+//     html2canvas mide la linea base con un <img> que el preflight volvia block,
+//     y pintaba todo el texto ~13px abajo, encima de la barra. Si alguien quita
+//     la regla o re-genera styles.css sin ella, vuelve el numerador tachado.
+const css = readFileSync(new URL('www/css/styles.css', root), 'utf8');
+assert.ok(/body>div>img\{display:inline\}/.test(css), 'falta body>div>img{display:inline} en styles.css (npm run build:css)');
+// La copia MathML oculta de KaTeX la pintaba html2canvas encima, desplazada.
+assert.ok(/output: 'html'/.test(js), "la captura debe renderizar KaTeX con output: 'html'");
+
+// 12. PDF por lotes: los elegidos, en el orden del selector, sin vacios.
+const L = (rawText, type = 'math') => ({ id: Math.random(), rawText, type });
+const lote = [
+    { name: 'Ej 1', lines: [L('Despejando x', 'text'), L('x=\\frac{33}{11}'), L(''), L('x=3')] },
+    { name: 'Borrador', lines: [L(''), L('  ')] },
+    { name: 'Ej 2', lines: [L('y=1')] },
+    { name: 'Ej ñandú', lines: [L('ángulo θ', 'text'), L('\\sqrt{2}')] },
+    { name: 'Ej 4', lines: [L('z=0')] }
+];
+const nombres = a => a.map(d => d.name).join('|');
+assert.equal(nombres(ctx.docsForPdf(lote, [0, 1, 2, 3, 4])), 'Ej 1|Ej 2|Ej ñandú|Ej 4', 'todos menos el vacio');
+assert.equal(nombres(ctx.docsForPdf(lote, [4, 0, 3])), 'Ej 1|Ej ñandú|Ej 4', 'orden del selector, no el de las casillas');
+assert.equal(ctx.docsForPdf(lote, []).length, 0, 'nada elegido, nada exportado');
+
+// Los numeros de linea cuentan tambien las vacias: son los mismos del editor.
+assert.equal(ctx.promptLines(lote[0].lines).join('\n'),
+    '[Línea 1] (Texto): Despejando x\n[Línea 2] (Ecuación): $$ x=\\frac{33}{11} $$\n[Línea 4] (Ecuación): $$ x=3 $$');
+
+// Latin-1: lo que las fuentes estandar de jsPDF si pintan se queda; θ vuelve a LaTeX.
+const latexOf = { 'θ': '\\theta', 'π': '\\pi', '√': '\\sqrt{#?}' };
+assert.equal(ctx.toLatin1('áéíóú ñÑ ü ¿¡', latexOf), 'áéíóú ñÑ ü ¿¡', 'Latin-1 intacto');
+assert.equal(ctx.toLatin1('θ=πx', latexOf), '\\theta=\\pi x', 'sin espacio \\pix se leeria mal');
+assert.equal(ctx.toLatin1('√2 → 😀', latexOf), '\\sqrt2 ? ?', 'sin equivalente queda «?»');
+assert.ok(/^[\u0000-ÿ]*$/.test(ctx.toLatin1('αβ∞≤—', latexOf)), 'nunca sale nada fuera de Latin-1');
+
+// El PDF real con jsPDF (la misma version que www/vendor). La imagen de la
+// seccion 1 la pone el navegador: aqui se sustituye y se registra.
+const { jsPDF } = await import('jspdf');
+const exportar = await Promise.all([true, false].map(async (withLatex) => {
+    const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+    const textos = [];
+    const text = pdf.text.bind(pdf);
+    pdf.text = (t, ...rest) => { textos.push([pdf.getCurrentPageInfo().pageNumber, String(t)]); return text(t, ...rest); };
+    const pintados = [];
+    const docsPdf = ctx.docsForPdf(lote, [0, 1, 2, 3, 4]);
+    await ctx.writePdf(pdf, {
+        docs: docsPdf, studentCode: 'A07', withLatex, latexOf,
+        addRendered: (p, doc) => { pintados.push([p.getCurrentPageInfo().pageNumber, doc.name]); }
+    });
+    return { pdf, textos, pintados, docsPdf };
+}));
+
+for (const { pdf, textos, pintados, docsPdf } of exportar) {
+    // Seccion 1: cada procedimiento en su pagina, en orden, ninguno perdido.
+    assert.equal(pintados.map(p => p[1]).join('|'), nombres(docsPdf), 'la seccion 1 pierde o desordena procedimientos');
+    assert.deepEqual(pintados.map(p => p[0]), docsPdf.map((_, i) => i + 1), 'cada procedimiento arranca en pagina nueva');
+    for (const [pagina, nombre] of pintados) {
+        assert.ok(textos.some(([p, t]) => p === pagina && t === ctx.toLatin1(nombre, latexOf)), `falta el titulo de «${nombre}»`);
+    }
+    assert.ok(textos.every(([, t]) => /^[\u0000-ÿ]*$/.test(t)), 'se escribio texto fuera de Latin-1');
+    assert.ok(pdf.output().length > 0);
+}
+
+const [conLatex, sinLatex] = exportar;
+const seccion2 = conLatex.textos.filter(([p]) => p > conLatex.docsPdf.length).map(([, t]) => t);
+assert.ok(seccion2.includes('Sección 2 · Para el asistente de IA'), 'falta el encabezado de la seccion 2');
+assert.ok(conLatex.textos.some(([p, t]) => p === 1 && t === 'Sección 1 · Para el docente'), 'falta el encabezado de la seccion 1');
+// Todo el LaTeX, como texto y en orden. splitTextToSize puede partir un renglon largo: se une antes de buscar.
+const sinEspacios = t => t.replace(/\s+/g, '');
+const todo = sinEspacios(seccion2.join(''));
+let desde = 0;
+for (const doc of conLatex.docsPdf) {
+    for (const linea of [`== ${doc.name} ==`, ...ctx.promptLines(doc.lines)]) {
+        const i = todo.indexOf(sinEspacios(ctx.toLatin1(linea, latexOf)), desde);
+        assert.ok(i >= 0, `la seccion 2 pierde o desordena: ${linea}`);
+        desde = i;
+    }
+}
+assert.ok(!sinLatex.textos.some(([, t]) => t.startsWith('Sección')), 'sin la casilla LaTeX no hay secciones');
+assert.equal(sinLatex.pdf.getNumberOfPages(), sinLatex.docsPdf.length, 'sin LaTeX, una pagina por procedimiento');
+
+console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes y sus dos secciones`);
