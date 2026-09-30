@@ -263,4 +263,22 @@ for (const resto of ['includeLatex', 'optLatex', 'withLatex', 'opt-latex', 'capt
     assert.ok(!js.includes(resto) && !html.includes(resto) && !css.includes(resto), `queda «${resto}»`);
 }
 
-console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes, Markdown`);
+// 15. Guardar en Documents/MathPad sin pisar nada.
+assert.equal(ctx.numberedName('A07 - 4 procedimientos.md', 1), 'A07 - 4 procedimientos.md', 'el primero queda tal cual');
+assert.equal(ctx.numberedName('A07 - 4 procedimientos.md', 2), 'A07 - 4 procedimientos (2).md');
+assert.equal(ctx.numberedName('v1.2 - Ej.pdf', 3), 'v1.2 - Ej (3).pdf', 'el sufijo va antes de la ultima extension');
+const repetido = ctx.numberedName(ctx.buildExportName('á'.repeat(200), 'é'.repeat(200), 'pdf', '2026-09-19'), 12);
+assert.ok(new TextEncoder().encode(repetido).length <= 255, `con sufijo, ${new TextEncoder().encode(repetido).length} bytes`);
+assert.ok(repetido.endsWith(' (12).pdf'), 'el recorte conserva sufijo y extension');
+
+assert.ok(/directory: 'DOCUMENTS', recursive: true/.test(js) && /`MathPad\/\$\{numberedName/.test(js),
+    'guardar escribe en Documents/MathPad con recursive');
+// Hasta Android 10 el plugin pide permiso: sin declararlo en el manifiesto,
+// requestPermissions falla y guardar no funcionaria nunca en esos telefonos.
+const manifest = readFileSync(new URL('android/app/src/main/AndroidManifest.xml', root), 'utf8');
+for (const perm of ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
+    assert.ok(new RegExp(`android.permission.${perm}"\\s+android:maxSdkVersion="29"`).test(manifest), `falta ${perm} (maxSdk 29) en el manifiesto`);
+}
+assert.ok(/requestLegacyExternalStorage="true"/.test(manifest), 'Android 10 necesita requestLegacyExternalStorage para escribir en Documents');
+
+console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes, Markdown, guardar`);

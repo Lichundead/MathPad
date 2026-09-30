@@ -201,7 +201,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 24px;
+        padding: 16px;
         z-index: 100;
     }
 
@@ -216,7 +216,7 @@
         color: #1f2937;
         border-radius: 12px;
         box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
-        padding: 20px;
+        padding: 16px;
     }
 
     .dialog-title {
@@ -269,15 +269,18 @@
         accent-color: #2563eb;
     }
 
+    /* wrap: con tres botones, en un telefono de 320px pasan a dos filas en vez
+       de salirse del dialogo */
     .dialog-actions {
         display: flex;
+        flex-wrap: wrap;
         justify-content: flex-end;
         gap: 8px;
     }
 
     .dialog-btn {
         min-height: 44px;        /* objetivo tactil */
-        padding: 0 18px;
+        padding: 0 14px;
         border-radius: 8px;
         font-size: 0.95rem;
         font-weight: 500;

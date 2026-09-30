@@ -87,6 +87,15 @@ function buildExportName(studentCode, docName, ext, today) {
     return `${truncateBytes(base, 255 - ext.length - 1)}.${ext}`;
 }
 
+// «nombre (2).ext» para no pisar un archivo guardado antes, sin pasar de 255 bytes.
+// n = 1 deja el nombre tal cual.
+function numberedName(fileName, n) {
+    if (n === 1) return fileName;
+    const dot = fileName.lastIndexOf('.');
+    const tail = ` (${n})${fileName.slice(dot)}`;
+    return truncateBytes(fileName.slice(0, dot), 255 - new TextEncoder().encode(tail).length) + tail;
+}
+
 // Un renglon por linea con contenido, con el mismo numero que en el editor. La usa
 // «Evaluar» para el portapapeles.
 function promptLines(lines) {
@@ -191,6 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dialogList = document.getElementById('dialog-list');
     const dialogOk = document.getElementById('dialog-ok');
     const dialogCancel = document.getElementById('dialog-cancel');
+    const dialogAlt = document.getElementById('dialog-alt');
     const btnPdf = document.getElementById('btn-pdf');
     const btnMd = document.getElementById('btn-md');
     const keyboardContainer = document.getElementById('keyboard-container');
@@ -293,7 +303,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // value === null: dialogo de confirmar, sin campo de texto. items: una casilla
     // marcada por cada nombre.
-    function askDialog(titulo, value, okLabel, items = null) {
+    // altLabel: un tercer boton, que resuelve con 'alt'.
+    function askDialog(titulo, value, okLabel, items = null, altLabel = null) {
         closeDialog(null);               // nunca dos abiertos a la vez
         return new Promise((resolve) => {
             dialogResolve = resolve;
@@ -313,6 +324,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 dialogList.appendChild(label);
             });
             dialogOk.textContent = okLabel || 'Aceptar';
+            dialogAlt.hidden = !altLabel;
+            dialogAlt.textContent = altLabel || '';
             dialogBackdrop.hidden = false;
             syncDialogOk();
             if (value === null) {
@@ -337,6 +350,7 @@ document.addEventListener('DOMContentLoaded', () => {
     dialogInput.addEventListener('input', syncDialogOk);
     dialogOk.addEventListener('click', () => closeDialog(dialogValue(true)));
     dialogCancel.addEventListener('click', () => closeDialog(dialogValue(false)));
+    dialogAlt.addEventListener('click', () => closeDialog('alt'));
 
     // Tocar fuera cierra; el clic en el propio dialogo no burbujea hasta aqui.
     dialogBackdrop.addEventListener('pointerdown', (e) => {
@@ -355,7 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (e.key !== 'Tab') return;
         // Foco atrapado: el tabulador solo circula entre los controles del dialogo.
-        const focusables = [dialogInput, ...dialogList.querySelectorAll('input'), dialogCancel, dialogOk]
+        const focusables = [dialogInput, ...dialogList.querySelectorAll('input'), dialogCancel, dialogAlt, dialogOk]
             .filter(el => !el.hidden);
         const i = focusables.indexOf(document.activeElement);
         const paso = e.shiftKey ? -1 : 1;
@@ -800,22 +814,35 @@ document.addEventListener('DOMContentLoaded', () => {
         );
     }
 
+    const isNative = () => !!window.Capacitor?.isNativePlatform?.();
+
+    function blobToBase64(blob) {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result).split(',')[1]);
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    function downloadBlob(blob, fileName) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast(fileName.endsWith('.png') ? 'Imagen descargada' : 'Archivo descargado');
+    }
+
+    // Compartir: enviar a otra app (WhatsApp, correo). CACHE basta, es de paso.
     async function shareBlob(blob, fileName) {
-        const cap = window.Capacitor;
-        const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
-
-        if (isNative) {
-            // Ruta nativa: guardar en caché y abrir el diálogo de compartir de Android
-            const base64 = await new Promise((resolve) => {
-                const reader = new FileReader();
-                reader.onloadend = () => resolve(String(reader.result).split(',')[1]);
-                reader.readAsDataURL(blob);
-            });
-
-            const { Filesystem, Share } = cap.Plugins;
+        if (isNative()) {
+            const { Filesystem, Share } = window.Capacitor.Plugins;
             const written = await Filesystem.writeFile({
                 path: fileName,
-                data: base64,
+                data: await blobToBase64(blob),
                 directory: 'CACHE'
             });
             await Share.share({
@@ -831,15 +858,49 @@ document.addEventListener('DOMContentLoaded', () => {
             await navigator.share({ title: 'Mi Procedimiento Matemático', files: [file] });
             return;
         }
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast(fileName.endsWith('.png') ? 'Imagen descargada' : 'Archivo descargado');
+        downloadBlob(blob, fileName);
+    }
+
+    // Guardar: Documents/MathPad, la carpeta publica que ve cualquier gestor de
+    // archivos. Nunca sobrescribe: el nombre se repite entre contenidos distintos
+    // («Procedimiento 1») y en Android 11+ un archivo de una instalacion anterior
+    // ni siquiera se puede pisar. Si esta ocupado, prueba «nombre (2)», «(3)»...
+    // Solo Android 10 o anterior pide permiso; el plugin da el resto por concedido.
+    async function saveBlob(blob, fileName) {
+        if (!isNative()) {
+            downloadBlob(blob, fileName);        // en el navegador, guardar es descargar
+            return;
+        }
+        const { Filesystem } = window.Capacitor.Plugins;
+        let perm = await Filesystem.checkPermissions();
+        if (perm.publicStorage !== 'granted') perm = await Filesystem.requestPermissions();
+        if (perm.publicStorage !== 'granted') {
+            showToast('Sin permiso de almacenamiento. Actívalo en Ajustes > Apps > MathPad.', 6000);
+            return;
+        }
+
+        const data = await blobToBase64(blob);
+        for (let n = 1; n <= 99; n++) {
+            const path = `MathPad/${numberedName(fileName, n)}`;
+            try {
+                await Filesystem.stat({ path, directory: 'DOCUMENTS' });
+                continue;                        // existe: siguiente numero
+            } catch (e) { /* no existe: libre */ }
+            try {
+                await Filesystem.writeFile({ path, data, directory: 'DOCUMENTS', recursive: true });
+                showToast(`Guardado en Documents/${path}`, 6000);
+                return;
+            } catch (e) {
+                console.warn('No se pudo escribir', path, e);   // ocupado sin verse: siguiente
+            }
+        }
+        showToast('No se pudo guardar el archivo');
+    }
+
+    // Antes de generar nada: si se cancela, no se hace el trabajo.
+    async function askDestination(what) {
+        const r = await askDialog(`¿Qué hacer con el ${what}?`, null, 'Guardar', null, 'Compartir');
+        return r === 'alt' ? shareBlob : r === true ? saveBlob : null;
     }
 
     async function renderCanvas(lines) {
@@ -926,6 +987,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const deliver = await askDestination('PDF');
+        if (!deliver) return;
+
         showToast('Generando PDF...');
         try {
             const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
@@ -934,10 +998,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 studentCode: studentCodeInput.value.trim(),
                 addRendered
             });
-            await shareBlob(pdf.output('blob'), exportName('pdf', chosen));
+            await deliver(pdf.output('blob'), exportName('pdf', chosen));
         } catch (error) {
-            console.error('Error al generar PDF:', error);
-            showToast('Error al generar el PDF');
+            console.error('Error al generar o entregar el PDF:', error);
+            showToast('No se pudo completar el PDF');
         }
     }
 
@@ -953,12 +1017,14 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('No hay contenido para exportar');
             return;
         }
+        const deliver = await askDestination('Markdown');
+        if (!deliver) return;
         const today = new Date().toISOString().slice(0, 10);
         const md = buildMarkdown(chosen, studentCodeInput.value.trim(), today);
         try {
-            await shareBlob(new Blob([md], { type: 'text/markdown' }), exportName('md', chosen));
+            await deliver(new Blob([md], { type: 'text/markdown' }), exportName('md', chosen));
         } catch (error) {
-            console.log('Compartir cancelado o falló:', error);
+            console.log('Compartir o guardar cancelado o falló:', error);
         }
     });
 
@@ -1109,12 +1175,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('focusout', () => setTimeout(syncKeyboardPanel, 0));
 
     let toastTimer = null;
-    function showToast(msg) {
+    // ms: una ruta hay que alcanzar a leerla; dos segundos no bastan.
+    function showToast(msg, ms = 2000) {
         const toast = document.getElementById('toast');
         toast.textContent = msg;
         toast.classList.remove('opacity-0');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.classList.add('opacity-0'), 2000);
+        toastTimer = setTimeout(() => toast.classList.add('opacity-0'), ms);
     }
 
     // --- Inicio ---
