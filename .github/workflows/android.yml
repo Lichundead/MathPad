@@ -40,7 +40,7 @@ jobs:
       # de la ultima build. Se borra y se recrea para que el tag, las notas y el
       # commit no se desincronicen. gh ya viene instalado en el runner.
       - name: Publicar el APK como artefacto
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: mathpad-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
