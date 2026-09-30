@@ -132,13 +132,13 @@ const campo = (attrs) => ctx.abreTecladoNativo({ tagName: 'INPUT', type: 'text',
 
 assert.equal(campo({ inputMode: 'none' }), false, 'una linea de texto del editor NO oculta el panel');
 assert.equal(campo({}), true, '#student-code si lo oculta');
-assert.equal(campo({ type: 'checkbox', inputMode: '' }), false, '#opt-latex es un checkbox, no cuenta');
+assert.equal(campo({ type: 'checkbox', inputMode: '' }), false, 'las casillas del dialogo no cuentan');
 assert.equal(ctx.abreTecladoNativo(null), false, 'sin foco, no cuenta');
 assert.equal(ctx.abreTecladoNativo({ tagName: 'MATH-FIELD' }), false, 'un math-field no es un input');
 
-// Los tres <input> reales del HTML, leidos del documento, no de una lista a mano.
+// Los <input> reales del HTML, leidos del documento, no de una lista a mano.
 const inputs = [...html.matchAll(/<input\b([^>]*)>/g)].map(m => m[1]);
-assert.equal(inputs.length, 3, `se esperaban 3 <input> en el HTML, hay ${inputs.length}`);
+assert.equal(inputs.length, 2, `se esperaban 2 <input> en el HTML, hay ${inputs.length}`);
 for (const attrs of inputs) {
     const id = /id="([^"]+)"/.exec(attrs)?.[1];
     const tipo = /type="([^"]+)"/.exec(attrs)?.[1] || 'text';
@@ -184,75 +184,83 @@ assert.ok(/body>div>img\{display:inline\}/.test(css), 'falta body>div>img{displa
 // La copia MathML oculta de KaTeX la pintaba html2canvas encima, desplazada.
 assert.ok(/output: 'html'/.test(js), "la captura debe renderizar KaTeX con output: 'html'");
 
-// 12. PDF por lotes: los elegidos, en el orden del selector, sin vacios.
+// 12. Exportar: los elegidos, en el orden del selector, sin vacios.
 const L = (rawText, type = 'math') => ({ id: Math.random(), rawText, type });
 const lote = [
-    { name: 'Ej 1', lines: [L('Despejando x', 'text'), L('x=\\frac{33}{11}'), L(''), L('x=3')] },
+    { name: 'Ej 1', lines: [L('Resolver la ecuación para x', 'text'), L('3x = 33'), L(''), L('x = \\frac{33}{11}')] },
     { name: 'Borrador', lines: [L(''), L('  ')] },
     { name: 'Ej 2', lines: [L('y=1')] },
-    { name: 'Ej ñandú', lines: [L('ángulo θ', 'text'), L('\\sqrt{2}')] },
+    { name: 'Ej ñandú θ', lines: [L('el ángulo θ', 'text'), L('\\sqrt{2}')] },
     { name: 'Ej 4', lines: [L('z=0')] }
 ];
 const nombres = a => a.map(d => d.name).join('|');
-assert.equal(nombres(ctx.docsForPdf(lote, [0, 1, 2, 3, 4])), 'Ej 1|Ej 2|Ej ñandú|Ej 4', 'todos menos el vacio');
-assert.equal(nombres(ctx.docsForPdf(lote, [4, 0, 3])), 'Ej 1|Ej ñandú|Ej 4', 'orden del selector, no el de las casillas');
-assert.equal(ctx.docsForPdf(lote, []).length, 0, 'nada elegido, nada exportado');
+const todos = ctx.docsToExport(lote, [0, 1, 2, 3, 4]);
+assert.equal(nombres(todos), 'Ej 1|Ej 2|Ej ñandú θ|Ej 4', 'todos menos el vacio');
+assert.equal(nombres(ctx.docsToExport(lote, [4, 0, 3])), 'Ej 1|Ej ñandú θ|Ej 4', 'orden del selector, no el de las casillas');
+assert.equal(ctx.docsToExport(lote, []).length, 0, 'nada elegido, nada exportado');
 
 // Los numeros de linea cuentan tambien las vacias: son los mismos del editor.
 assert.equal(ctx.promptLines(lote[0].lines).join('\n'),
-    '[Línea 1] (Texto): Despejando x\n[Línea 2] (Ecuación): $$ x=\\frac{33}{11} $$\n[Línea 4] (Ecuación): $$ x=3 $$');
+    '[Línea 1] (Texto): Resolver la ecuación para x\n[Línea 2] (Ecuación): $$ 3x = 33 $$\n[Línea 4] (Ecuación): $$ x = \\frac{33}{11} $$');
 
-// Latin-1: lo que las fuentes estandar de jsPDF si pintan se queda; θ vuelve a LaTeX.
-const latexOf = { 'θ': '\\theta', 'π': '\\pi', '√': '\\sqrt{#?}' };
-assert.equal(ctx.toLatin1('áéíóú ñÑ ü ¿¡', latexOf), 'áéíóú ñÑ ü ¿¡', 'Latin-1 intacto');
-assert.equal(ctx.toLatin1('θ=πx', latexOf), '\\theta=\\pi x', 'sin espacio \\pix se leeria mal');
-assert.equal(ctx.toLatin1('√2 → 😀', latexOf), '\\sqrt2 ? ?', 'sin equivalente queda «?»');
-assert.ok(/^[\u0000-ÿ]*$/.test(ctx.toLatin1('αβ∞≤—', latexOf)), 'nunca sale nada fuera de Latin-1');
+// 13. Markdown para la IA: LaTeX literal, texto tal cual, nada se pierde.
+const md = ctx.buildMarkdown(todos, '18737', '2026-10-13');
+assert.ok(md.startsWith('# MathPad — Estudiante 18737\nFecha: 2026-10-13\n'), 'encabezado con codigo y fecha');
+assert.ok(md.includes('\n## 1. Ej 1\n\n1. Resolver la ecuación para x\n2. $$3x = 33$$\n4. $$x = \\frac{33}{11}$$\n'),
+    'lineas con su numero, el LaTeX sin tocar entre $$');
+assert.ok(md.includes('1. el ángulo θ\n2. $$\\sqrt{2}$$'), 'texto tal cual, con tildes y griegas: el .md es UTF-8');
+const encabezados = [...md.matchAll(/^## \d+\. (.*)$/gm)].map(m => m[1]);
+assert.deepEqual(encabezados, todos.map(d => d.name), 'un encabezado por procedimiento, en orden');
+for (const doc of todos) {
+    for (const l of doc.lines.filter(l => l.rawText.trim())) {
+        assert.ok(md.includes(l.type === 'text' ? l.rawText : `$$${l.rawText}$$`), `el .md pierde: ${l.rawText}`);
+    }
+}
+assert.ok(ctx.buildMarkdown(todos, '', '2026-10-13').startsWith('# MathPad\n'), 'sin codigo no queda «Estudiante »');
+assert.ok(/getElementById\('btn-md'\)/.test(js) && /text\/markdown/.test(js), 'el boton .md comparte con su MIME');
 
-// El PDF real con jsPDF (la misma version que www/vendor). La imagen de la
-// seccion 1 la pone el navegador: aqui se sustituye y se registra.
+// 14. PDF: solo lo renderizado. Latin-1 para lo que va como texto.
+assert.equal(ctx.toLatin1('áéíóú ñÑ ü ¿¡ ·'), 'áéíóú ñÑ ü ¿¡ ·', 'Latin-1 intacto');
+assert.equal(ctx.toLatin1('Ej θ 😀'), 'Ej ? ?', 'lo de fuera queda en «?», no rompe la linea');
+
+// El PDF real con jsPDF (la misma version que www/vendor). La imagen la pone el
+// navegador: aqui se sustituye y se registra.
 const { jsPDF } = await import('jspdf');
-const exportar = await Promise.all([true, false].map(async (withLatex) => {
+const exportar = async (studentCode) => {
     const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
     const textos = [];
     const text = pdf.text.bind(pdf);
     pdf.text = (t, ...rest) => { textos.push([pdf.getCurrentPageInfo().pageNumber, String(t)]); return text(t, ...rest); };
     const pintados = [];
-    const docsPdf = ctx.docsForPdf(lote, [0, 1, 2, 3, 4]);
     await ctx.writePdf(pdf, {
-        docs: docsPdf, studentCode: 'A07', withLatex, latexOf,
-        addRendered: (p, doc) => { pintados.push([p.getCurrentPageInfo().pageNumber, doc.name]); }
+        docs: todos, studentCode,
+        // un procedimiento largo ocupa dos paginas: el codigo tiene que estar tambien en la segunda
+        addRendered: (p, doc) => {
+            pintados.push([p.getCurrentPageInfo().pageNumber, doc.name]);
+            if (doc.name === 'Ej 2') p.addPage();
+        }
     });
-    return { pdf, textos, pintados, docsPdf };
-}));
+    return { pdf, textos, pintados };
+};
 
-for (const { pdf, textos, pintados, docsPdf } of exportar) {
-    // Seccion 1: cada procedimiento en su pagina, en orden, ninguno perdido.
-    assert.equal(pintados.map(p => p[1]).join('|'), nombres(docsPdf), 'la seccion 1 pierde o desordena procedimientos');
-    assert.deepEqual(pintados.map(p => p[0]), docsPdf.map((_, i) => i + 1), 'cada procedimiento arranca en pagina nueva');
-    for (const [pagina, nombre] of pintados) {
-        assert.ok(textos.some(([p, t]) => p === pagina && t === ctx.toLatin1(nombre, latexOf)), `falta el titulo de «${nombre}»`);
-    }
-    assert.ok(textos.every(([, t]) => /^[\u0000-ÿ]*$/.test(t)), 'se escribio texto fuera de Latin-1');
-    assert.ok(pdf.output().length > 0);
+const { pdf, textos, pintados } = await exportar('A07');
+assert.equal(pintados.map(p => p[1]).join('|'), nombres(todos), 'el PDF pierde o desordena procedimientos');
+assert.deepEqual(pintados.map(p => p[0]), [1, 2, 4, 5], 'cada procedimiento arranca en pagina nueva');
+for (const [pagina, nombre] of pintados) {
+    assert.ok(textos.some(([p, t]) => p === pagina && t === ctx.toLatin1(nombre)), `falta el titulo de «${nombre}»`);
+}
+const paginas = pdf.getNumberOfPages();
+assert.equal(paginas, 5);
+for (let p = 1; p <= paginas; p++) {
+    assert.ok(textos.some(([q, t]) => q === p && t === 'Estudiante: A07'), `la pagina ${p} no lleva el codigo`);
+}
+assert.ok(textos.every(([, t]) => /^[\u0000-\u00ff]*$/.test(t)), 'se escribio texto fuera de Latin-1');
+assert.ok(!textos.some(([, t]) => /Sección|\$\$|\\frac/.test(t)), 'el PDF ya no lleva LaTeX como texto');
+assert.ok(!(await exportar('')).textos.some(([, t]) => t.startsWith('Estudiante')), 'sin codigo, sin «Estudiante: »');
+
+// Lo que dejo la casilla LaTeX no debe quedar muerto.
+for (const resto of ['includeLatex', 'optLatex', 'withLatex', 'opt-latex', 'capture-tex']) {
+    assert.ok(!js.includes(resto) && !html.includes(resto) && !css.includes(resto), `queda «${resto}»`);
 }
 
-const [conLatex, sinLatex] = exportar;
-const seccion2 = conLatex.textos.filter(([p]) => p > conLatex.docsPdf.length).map(([, t]) => t);
-assert.ok(seccion2.includes('Sección 2 · Para el asistente de IA'), 'falta el encabezado de la seccion 2');
-assert.ok(conLatex.textos.some(([p, t]) => p === 1 && t === 'Sección 1 · Para el docente'), 'falta el encabezado de la seccion 1');
-// Todo el LaTeX, como texto y en orden. splitTextToSize puede partir un renglon largo: se une antes de buscar.
-const sinEspacios = t => t.replace(/\s+/g, '');
-const todo = sinEspacios(seccion2.join(''));
-let desde = 0;
-for (const doc of conLatex.docsPdf) {
-    for (const linea of [`== ${doc.name} ==`, ...ctx.promptLines(doc.lines)]) {
-        const i = todo.indexOf(sinEspacios(ctx.toLatin1(linea, latexOf)), desde);
-        assert.ok(i >= 0, `la seccion 2 pierde o desordena: ${linea}`);
-        desde = i;
-    }
-}
-assert.ok(!sinLatex.textos.some(([, t]) => t.startsWith('Sección')), 'sin la casilla LaTeX no hay secciones');
-assert.equal(sinLatex.pdf.getNumberOfPages(), sinLatex.docsPdf.length, 'sin LaTeX, una pagina por procedimiento');
-
-console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes y sus dos secciones`);
+console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes, Markdown`);

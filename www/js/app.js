@@ -35,7 +35,7 @@ function legacyToDocs(data) {
 // Las lineas de texto del editor tambien son <input type="text">, pero llevan
 // inputmode="none" justamente para que no salga: esas necesitan el panel propio.
 // Se mira el inputmode en vez de enumerar ids, asi un campo nuevo funciona solo.
-// El filtro por type sigue haciendo falta: #opt-latex es un checkbox.
+// El filtro por type sigue haciendo falta: las casillas del dialogo son <input>.
 function abreTecladoNativo(el) {
     return !!el && el.tagName === 'INPUT' && el.type === 'text' && el.inputMode !== 'none';
 }
@@ -87,8 +87,8 @@ function buildExportName(studentCode, docName, ext, today) {
     return `${truncateBytes(base, 255 - ext.length - 1)}.${ext}`;
 }
 
-// Un renglon por linea con contenido, con el mismo numero que en el editor. La usan
-// «Evaluar» y la seccion de texto del PDF: la IA recibe exactamente lo mismo.
+// Un renglon por linea con contenido, con el mismo numero que en el editor. La usa
+// «Evaluar» para el portapapeles.
 function promptLines(lines) {
     return lines
         .map((l, i) => [l, i + 1])
@@ -98,69 +98,60 @@ function promptLines(lines) {
             : `[Línea ${n}] (Ecuación): $$ ${l.rawText} $$`);
 }
 
-// Los elegidos (indices), en el orden del selector y sin los vacios: una pagina con
-// solo el titulo no le sirve a nadie. Pura para comprobar que no se pierde ninguno.
-function docsForPdf(docs, picked) {
+// Los elegidos (indices), en el orden del selector y sin los vacios: una pagina o
+// un encabezado sin nada debajo no le sirven a nadie. Pura para comprobar que no se
+// pierde ninguno. La usan el PDF y el Markdown.
+function docsToExport(docs, picked) {
     return docs.filter((d, i) => picked.includes(i) && promptLines(d.lines).length > 0);
 }
 
-// Las fuentes estandar de jsPDF son Latin-1: tildes y ñ salen bien, pero una θ
-// rompe la linea entera. Las letras del teclado vuelven a su comando LaTeX
-// (θ -> \theta, que la IA lee igual) y lo que no tenga equivalente queda en «?».
-function toLatin1(text, latexOf) {
-    return String(text).replace(/[^\u0000-ÿ]/gu, (ch, i, s) => {
-        const cmd = (latexOf[ch] || '').replace(/\{#\?\}|\[#\?\]/g, '');
-        if (!cmd) return '?';
-        return /[A-Za-z]/.test(s[i + ch.length] || '') ? cmd + ' ' : cmd;   // \theta x, no \thetax
+// Un archivo por estudiante para la IA. El LaTeX va literal entre $$ y el texto tal
+// cual: el razonamiento escrito tambien se evalua. El numero es el del editor y el
+// del PDF, asi que salta las lineas vacias.
+function buildMarkdown(docs, studentCode, today) {
+    const out = [studentCode ? `# MathPad — Estudiante ${studentCode}` : '# MathPad', `Fecha: ${today}`];
+    docs.forEach((doc, i) => {
+        out.push('', `## ${i + 1}. ${doc.name}`, '');
+        doc.lines.forEach((l, j) => {
+            if (!l.rawText || !l.rawText.trim()) return;
+            out.push(`${j + 1}. ${l.type === 'text' ? l.rawText : `$$${l.rawText}$$`}`);
+        });
     });
+    return out.join('\n') + '\n';
+}
+
+// Las fuentes estandar de jsPDF son Latin-1: tildes y ñ salen bien, pero un
+// caracter de fuera (una θ, un emoji) rompe la linea entera. Solo pasa por aqui el
+// texto que se escribe como texto: nombres y codigo. Las formulas van en imagen.
+function toLatin1(text) {
+    return String(text).replace(/[^\u0000-ÿ]/gu, '?');
 }
 
 const PDF_MARGIN = 36;
 
-// Seccion 1 (docente): cada procedimiento en pagina nueva, con su nombre y la
-// imagen que pinta addRendered. Seccion 2 (IA), solo con withLatex: todo el
-// LaTeX como texto real, con los mismos numeros de linea. addRendered la pone
-// quien llama: html2canvas en el navegador, un sustituto en check.mjs.
-async function writePdf(pdf, { docs, studentCode, withLatex, latexOf, addRendered }) {
-    const W = pdf.internal.pageSize.getWidth() - PDF_MARGIN * 2;
-    const bottom = pdf.internal.pageSize.getHeight() - PDF_MARGIN;
-    let y = PDF_MARGIN;
-
-    const write = (text, size, font = 'helvetica', style = 'normal') => {
-        pdf.setFont(font, style);
-        pdf.setFontSize(size);
-        for (const line of pdf.splitTextToSize(toLatin1(text, latexOf), W)) {
-            if (y + size > bottom) {
-                pdf.addPage();
-                y = PDF_MARGIN;
-            }
-            pdf.text(line, PDF_MARGIN, y, { baseline: 'top' });
-            y += size * 1.3;
-        }
-        y += size * 0.4;
-    };
-    const newPage = () => {
-        pdf.addPage();
-        y = PDF_MARGIN;
-    };
+// Cada procedimiento en pagina nueva, con su nombre y la imagen que pinta
+// addRendered, y el codigo del estudiante arriba de todas las paginas: las hojas
+// sueltas de 33 estudiantes se mezclan. addRendered la pone quien llama:
+// html2canvas en el navegador, un sustituto en check.mjs.
+async function writePdf(pdf, { docs, studentCode, addRendered }) {
+    const pageW = pdf.internal.pageSize.getWidth();
 
     for (const [i, doc] of docs.entries()) {
-        if (i > 0) newPage();
-        if (i === 0 && withLatex) write('Sección 1 · Para el docente', 16, 'helvetica', 'bold');
-        write(doc.name, 14, 'helvetica', 'bold');
-        if (studentCode) write(`Estudiante: ${studentCode}`, 10);
-        await addRendered(pdf, doc, y);
+        if (i > 0) pdf.addPage();
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(14);
+        const title = pdf.splitTextToSize(toLatin1(doc.name), pageW - PDF_MARGIN * 2);
+        pdf.text(title, PDF_MARGIN, PDF_MARGIN, { baseline: 'top' });
+        await addRendered(pdf, doc, PDF_MARGIN + title.length * 18 + 6);
     }
 
-    if (!withLatex) return;
-    newPage();
-    write('Sección 2 · Para el asistente de IA', 16, 'helvetica', 'bold');
-    write('El mismo contenido de la sección 1 como texto. Los números de línea coinciden.', 10);
-    if (studentCode) write(`Estudiante: ${studentCode}`, 10, 'courier');
-    for (const doc of docs) {
-        y += 6;
-        write(`== ${doc.name} ==`, 11, 'courier', 'bold');
-        promptLines(doc.lines).forEach(l => write(l, 10, 'courier'));
+    if (!studentCode) return;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    for (let p = 1; p <= pdf.getNumberOfPages(); p++) {
+        pdf.setPage(p);
+        pdf.text(toLatin1(`Estudiante: ${studentCode}`), pageW - PDF_MARGIN, PDF_MARGIN / 2,
+            { align: 'right', baseline: 'middle' });
     }
 }
 
@@ -201,6 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dialogOk = document.getElementById('dialog-ok');
     const dialogCancel = document.getElementById('dialog-cancel');
     const btnPdf = document.getElementById('btn-pdf');
+    const btnMd = document.getElementById('btn-md');
     const keyboardContainer = document.getElementById('keyboard-container');
     const btnToggleKeyboard = document.getElementById('btn-toggle-keyboard');
     let keyboardCollapsed = false;   // plegado manual, solo cuando el panel esta en juego
@@ -212,7 +204,6 @@ document.addEventListener('DOMContentLoaded', () => {
         ['qwerty', tabQwerty, qwertyGrid],
         ['greek', tabGreek, greekGrid]
     ];
-    const optLatex = document.getElementById('opt-latex');
 
     // --- Persistencia ---
     function currentDoc() {
@@ -229,8 +220,7 @@ document.addEventListener('DOMContentLoaded', () => {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
                 docs,
                 activeDocId,
-                studentCode: studentCodeInput.value,
-                includeLatex: optLatex.checked
+                studentCode: studentCodeInput.value
             }));
         } catch (e) {
             console.warn('No se pudo guardar:', e);
@@ -258,7 +248,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (Array.isArray(data.docs)) docs = data.docs;
                 activeDocId = data.activeDocId;
                 if (data.studentCode) studentCodeInput.value = data.studentCode;
-                optLatex.checked = !!data.includeLatex;
             } else {
                 migrateLegacy();
             }
@@ -760,7 +749,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     studentCodeInput.addEventListener('input', save);
-    optLatex.addEventListener('change', save);
 
     // --- Compartir como imagen ---
     // html2canvas NO ve dentro del Shadow DOM de MathLive, así que reconstruimos
@@ -802,10 +790,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function exportName(ext, name = currentDoc()?.name ?? '') {
+    // Uno solo: su nombre. Varios: «N procedimientos», el codigo ya dice de quien son.
+    function exportName(ext, list = [currentDoc()]) {
         return buildExportName(
             studentCodeInput.value,
-            name,
+            list.length === 1 ? list[0]?.name ?? '' : `${list.length} procedimientos`,
             ext,
             new Date().toISOString().slice(0, 10)
         );
@@ -850,7 +839,7 @@ document.addEventListener('DOMContentLoaded', () => {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast(fileName.endsWith('.pdf') ? 'PDF descargado' : 'Imagen descargada');
+        showToast(fileName.endsWith('.png') ? 'Imagen descargada' : 'Archivo descargado');
     }
 
     async function renderCanvas(lines) {
@@ -927,15 +916,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Letra del teclado -> su LaTeX (θ -> \theta), para el texto del PDF.
-    const latexOf = Object.fromEntries([...document.querySelectorAll('.math-key[data-text]')]
-        .map(k => [k.dataset.text, k.dataset.insert]));
-
     // picked: indices en `docs`. Un solo camino para el individual y para el lote.
     async function exportPdf(picked) {
         deactivate();
         save();                          // doc.lines al dia con lo que hay en pantalla
-        const chosen = docsForPdf(docs, picked);
+        const chosen = docsToExport(docs, picked);
         if (chosen.length === 0) {
             showToast('No hay contenido para exportar');
             return;
@@ -947,12 +932,9 @@ document.addEventListener('DOMContentLoaded', () => {
             await writePdf(pdf, {
                 docs: chosen,
                 studentCode: studentCodeInput.value.trim(),
-                withLatex: optLatex.checked,
-                latexOf,
                 addRendered
             });
-            const name = chosen.length === 1 ? chosen[0].name : `${chosen.length} procedimientos`;
-            await shareBlob(pdf.output('blob'), exportName('pdf', name));
+            await shareBlob(pdf.output('blob'), exportName('pdf', chosen));
         } catch (error) {
             console.error('Error al generar PDF:', error);
             showToast('Error al generar el PDF');
@@ -960,6 +942,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     btnPdf.addEventListener('click', () => exportPdf([docs.indexOf(currentDoc())]));
+
+    // Todos los procedimientos del estudiante en un solo .md, sin preguntar: es lo
+    // que se le pasa a la IA y un ejercicio de menos es una nota injusta.
+    btnMd.addEventListener('click', async () => {
+        deactivate();
+        save();
+        const chosen = docsToExport(docs, docs.map((_, i) => i));
+        if (chosen.length === 0) {
+            showToast('No hay contenido para exportar');
+            return;
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const md = buildMarkdown(chosen, studentCodeInput.value.trim(), today);
+        try {
+            await shareBlob(new Blob([md], { type: 'text/markdown' }), exportName('md', chosen));
+        } catch (error) {
+            console.log('Compartir cancelado o falló:', error);
+        }
+    });
 
     // --- Teclado matemático ---
     // plainText = data-text de la tecla: su forma legible para las lineas de

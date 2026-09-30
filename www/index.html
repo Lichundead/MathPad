@@ -65,11 +65,7 @@
             <button id="tab-basic" class="px-3 py-2 text-sm font-medium text-blue-600 border-b-2 border-blue-600 focus:outline-none">Básico</button>
             <button id="tab-qwerty" class="px-3 py-2 text-sm font-medium text-gray-500 focus:outline-none">Teclado</button>
             <button id="tab-greek" class="px-3 py-2 text-sm font-medium text-gray-500 focus:outline-none">αβγ</button>
-            <label class="ml-auto flex items-center gap-1 px-2 text-xs text-gray-500 select-none cursor-pointer"
-                   title="Añadir al PDF una sección con el LaTeX como texto, para el asistente de IA">
-                <input type="checkbox" id="opt-latex" class="w-4 h-4 accent-blue-600"> LaTeX
-            </label>
-            <button class="px-3 py-2 text-sm font-medium text-gray-500 focus:outline-none" id="btn-toggle-keyboard">
+            <button class="ml-auto px-3 py-2 text-sm font-medium text-gray-500 focus:outline-none" id="btn-toggle-keyboard">
                 <i class="fa-solid fa-chevron-down"></i>
             </button>
         </div>
@@ -217,11 +213,14 @@
 
         <!-- Barra de acción -->
         <div class="bg-gray-100 flex gap-2 border-t border-gray-200 action-bar">
-            <button id="btn-render-line" class="bg-green-500 active:bg-green-600 text-white py-2 px-4 rounded shadow flex items-center justify-center gap-2" title="Dejar de editar">
+            <button id="btn-render-line" class="bg-green-500 active:bg-green-600 text-white py-2 px-3 rounded shadow flex items-center justify-center gap-2" title="Dejar de editar">
                 <i class="fa-solid fa-check"></i>
             </button>
-            <button id="btn-pdf" class="bg-red-600 active:bg-red-700 text-white py-2 px-4 rounded shadow flex items-center justify-center gap-2" title="Exportar a PDF">
+            <button id="btn-pdf" class="bg-red-600 active:bg-red-700 text-white py-2 px-3 rounded shadow flex items-center justify-center gap-2" title="Exportar a PDF">
                 <i class="fa-solid fa-file-pdf"></i>
+            </button>
+            <button id="btn-md" class="bg-purple-600 active:bg-purple-700 text-white py-2 px-3 rounded shadow flex items-center justify-center gap-2" title="Exportar a Markdown para la IA">
+                <i class="fa-brands fa-markdown"></i>
             </button>
             <button id="btn-new-line" class="flex-1 bg-blue-600 active:bg-blue-700 text-white py-2 rounded shadow flex justify-center items-center gap-2">
                 <i class="fa-solid fa-plus"></i> Fórmulas
