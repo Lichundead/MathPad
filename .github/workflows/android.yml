@@ -36,9 +36,6 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon
 
-      # Release fijo «latest»: siempre el mismo enlace de descarga, siempre el APK
-      # de la ultima build. Se borra y se recrea para que el tag, las notas y el
-      # commit no se desincronicen. gh ya viene instalado en el runner.
       - name: Publicar el APK como artefacto
         uses: actions/upload-artifact@v6
         with:

@@ -19,49 +19,55 @@
 <body class="flex flex-col overflow-hidden text-gray-800">
 
     <!-- App Header -->
-    <header class="bg-blue-600 text-white shadow-md flex justify-between items-center z-10 shrink-0 gap-2 app-header">
-        <div class="flex items-center gap-2 min-w-0">
-            <i class="fa-solid fa-square-root-variable text-xl shrink-0"></i>
-            <!-- Desplegable propio: el <select> nativo se dibuja como dialogo
-                 del sistema en el WebView y no respeta el CSS ni el safe-area -->
-            <div class="relative min-w-0" id="doc-picker">
-                <button id="doc-button" type="button" title="Procedimiento"
-                        aria-haspopup="listbox" aria-expanded="false"
-                        class="w-full min-w-0 max-w-[120px] sm:max-w-[180px] flex items-center gap-1 bg-blue-700 text-white text-sm rounded px-2 py-1.5">
-                    <span id="doc-name" class="truncate"></span>
-                    <i class="fa-solid fa-chevron-down text-xs shrink-0"></i>
-                </button>
-                <ul id="doc-menu" role="listbox" aria-label="Procedimientos" class="doc-menu" hidden></ul>
-            </div>
-        </div>
-
-        <!-- Campo para el código del estudiante -->
-        <div class="flex-1 min-w-0 max-w-[110px] sm:max-w-[200px]">
-            <input type="text" id="student-code" placeholder="Cód. Estudiante"
-                   class="w-full px-2 py-1.5 text-sm text-gray-800 rounded outline-none border-none focus:ring-2 focus:ring-purple-300 transition-shadow"
-                   autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
-        </div>
-
-        <div class="flex gap-2">
-            <!-- Copiar el procedimiento como texto para la IA -->
-            <button id="btn-eval-ia" class="bg-purple-600 active:bg-purple-700 px-3 py-1 rounded text-sm font-medium transition shadow flex items-center gap-1" title="Copiar para IA">
-                <i class="fa-solid fa-robot"></i> <span class="hidden sm:inline">Evaluar</span>
-            </button>
-            <button id="btn-share" class="bg-green-500 active:bg-green-600 px-3 py-1 rounded text-sm font-medium transition shadow flex items-center gap-1" title="Compartir Imagen">
-                <i class="fa-solid fa-share-nodes"></i> <span class="hidden sm:inline">Compartir</span>
-            </button>
-            <button id="btn-clear" class="p-2 rounded active:bg-blue-700 transition text-red-200" title="Limpiar todo">
-                <i class="fa-solid fa-trash-can"></i>
-            </button>
-        </div>
+    <header class="bg-blue-600 text-white shadow-md flex items-center z-10 shrink-0 gap-2 app-header">
+        <button id="menu-button" type="button" aria-label="Menú" title="Menú"
+                class="h-11 w-11 shrink-0 rounded-lg active:bg-blue-700 flex items-center justify-center text-xl">
+            <i class="fa-solid fa-bars"></i>
+        </button>
+        <span id="doc-name" class="flex-1 min-w-0 truncate font-medium"></span>
+        <input type="text" id="student-code" placeholder="Código"
+               class="h-11 w-28 sm:w-40 shrink-0 px-3 text-sm text-gray-800 rounded-lg outline-none border-none focus:ring-2 focus:ring-blue-300"
+               autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
     </header>
+
+    <!-- Barra lateral. <dialog> nativo: fondo, Escape y foco atrapado sin JS.
+         La lista de procedimientos la pinta renderDocMenu() en #doc-menu. -->
+    <dialog id="sidebar" class="sidebar" aria-label="Menú">
+        <div class="sidebar-panel">
+            <div class="flex items-center gap-2 px-4 pb-3 text-blue-600">
+                <i class="fa-solid fa-square-root-variable text-xl"></i>
+                <span class="flex-1 font-semibold text-gray-800">MathPad</span>
+                <button type="button" aria-label="Cerrar menú" class="h-11 w-11 rounded-lg active:bg-gray-200 text-gray-500">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <h2 class="sidebar-title">Procedimientos</h2>
+            <ul id="doc-menu" role="listbox" aria-label="Procedimientos"></ul>
+            <h2 class="sidebar-title">Exportar</h2>
+            <button type="button" id="btn-pdf" class="doc-option w-full gap-3">
+                <i class="fa-solid fa-file-pdf w-5 text-red-600"></i> PDF de este procedimiento
+            </button>
+            <button type="button" id="btn-pdf-varios" class="doc-option w-full gap-3">
+                <i class="fa-solid fa-copy w-5 text-red-600"></i> PDF de varios…
+            </button>
+            <button type="button" id="btn-md" class="doc-option w-full gap-3">
+                <i class="fa-brands fa-markdown w-5 text-purple-600"></i> Markdown para la IA (todos)
+            </button>
+            <button type="button" id="btn-share" class="doc-option w-full gap-3">
+                <i class="fa-solid fa-image w-5 text-green-600"></i> Imagen
+            </button>
+            <button type="button" id="btn-eval-ia" class="doc-option w-full gap-3">
+                <i class="fa-solid fa-robot w-5 text-blue-600"></i> Copiar para la IA
+            </button>
+        </div>
+    </dialog>
 
     <!-- Editor Area -->
     <main class="flex-1 min-h-0 overflow-y-auto bg-white p-2 pb-8" id="editor-area"></main>
 
     <!-- Math Keyboard / Toolbar -->
-    <div class="math-keyboard shrink-0" id="math-keyboard">
-        <div class="flex border-b border-gray-200 bg-white px-2" id="keyboard-tabs">
+    <div class="math-keyboard shrink-0">
+        <div class="flex border-b border-gray-200 bg-white px-2">
             <button id="tab-basic" class="px-3 py-2 text-sm font-medium text-blue-600 border-b-2 border-blue-600 focus:outline-none">Básico</button>
             <button id="tab-qwerty" class="px-3 py-2 text-sm font-medium text-gray-500 focus:outline-none">Teclado</button>
             <button id="tab-greek" class="px-3 py-2 text-sm font-medium text-gray-500 focus:outline-none">αβγ</button>
@@ -211,24 +217,20 @@
             </div>
         </div>
 
-        <!-- Barra de acción -->
+        <!-- Barra de acción: solo editar. Exportar vive en la cabecera. -->
         <div class="bg-gray-100 flex gap-2 border-t border-gray-200 action-bar">
-            <button id="btn-render-line" class="bg-green-500 active:bg-green-600 text-white py-2 px-3 rounded shadow flex items-center justify-center gap-2" title="Dejar de editar">
+            <button id="btn-render-line" title="Dejar de editar" aria-label="Dejar de editar"
+                    class="h-12 w-12 shrink-0 bg-white border border-gray-300 active:bg-gray-200 text-green-600 rounded-lg flex items-center justify-center">
                 <i class="fa-solid fa-check"></i>
             </button>
-            <button id="btn-pdf" class="bg-red-600 active:bg-red-700 text-white py-2 px-3 rounded shadow flex items-center justify-center gap-2" title="Exportar a PDF">
-                <i class="fa-solid fa-file-pdf"></i>
+            <button id="btn-new-line" class="h-12 flex-1 bg-blue-600 active:bg-blue-700 text-white rounded-lg font-medium flex justify-center items-center gap-2">
+                <i class="fa-solid fa-plus"></i> Fórmula
             </button>
-            <button id="btn-md" class="bg-purple-600 active:bg-purple-700 text-white py-2 px-3 rounded shadow flex items-center justify-center gap-2" title="Exportar a Markdown para la IA">
-                <i class="fa-brands fa-markdown"></i>
-            </button>
-            <button id="btn-new-line" class="flex-1 bg-blue-600 active:bg-blue-700 text-white py-2 rounded shadow flex justify-center items-center gap-2">
-                <i class="fa-solid fa-plus"></i> Fórmulas
-            </button>
-            <button id="btn-new-text" class="flex-1 bg-gray-600 active:bg-gray-700 text-white py-2 rounded shadow flex justify-center items-center gap-2">
+            <button id="btn-new-text" class="h-12 flex-1 bg-white border border-gray-300 active:bg-gray-200 text-gray-700 rounded-lg font-medium flex justify-center items-center gap-2">
                 <i class="fa-solid fa-font"></i> Texto
             </button>
         </div>
+    </div>
     </div>
 
     <!-- Contenedor oculto usado solo para generar la imagen (KaTeX, sin Shadow DOM) -->
@@ -237,7 +239,7 @@
     <!-- Dialogo propio: prompt() y confirm() los dibuja el WebView como dialogos
          del sistema, fuera del documento y sin respetar el CSS ni el safe-area -->
     <div id="dialog-backdrop" class="dialog-backdrop" hidden>
-        <div id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
             <h2 id="dialog-title" class="dialog-title"></h2>
             <input type="text" id="dialog-input" class="dialog-input"
                    autocomplete="off" autocorrect="off" spellcheck="false">

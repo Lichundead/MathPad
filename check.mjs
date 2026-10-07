@@ -24,27 +24,10 @@ const faltan = [...new Set([...js.matchAll(/getElementById\('([^']+)'\)/g)].map(
     .filter(id => !ids.has(id));
 assert.deepEqual(faltan, [], `getElementById sin elemento: ${faltan.join(', ')}`);
 
-// 3. Migracion v1 -> v2: la ruta donde se pierde el trabajo del estudiante.
-//    Se ejecuta el app.js real; el cuerpo de DOMContentLoaded no llega a correr.
+// 3. Se ejecuta el app.js real; el cuerpo de DOMContentLoaded no llega a correr.
 //    TextEncoder es global en el navegador, pero no en un contexto de vm pelado.
 const ctx = { window: {}, document: { addEventListener() {} }, TextEncoder };
 runInNewContext(js, ctx);
-
-// counter distinto de lines.length+1 a proposito: si no, un bug que lo recalcule
-// en vez de conservarlo daria el mismo numero y pasaria inadvertido.
-const v1 = {
-    lines: [{ id: 3, rawText: '2x=4', type: 'math' }, { id: 5, rawText: 'x=2', type: 'math' }],
-    counter: 7,
-    studentCode: 'A1'
-};
-const [doc] = ctx.legacyToDocs(v1);
-assert.equal(doc.name, 'Procedimiento 1');
-assert.deepEqual(doc.lines, v1.lines, 'la migracion debe conservar las lineas intactas');
-assert.equal(doc.counter, 7, 'debe conservar el contador, no recalcularlo');
-// longitud, no deepEqual: el array viene del realm del vm y no comparte prototipo
-assert.equal(ctx.legacyToDocs({ lines: [] }).length, 0, 'v1 vacio no crea documento');
-assert.equal(ctx.legacyToDocs(null).length, 0, 'v1 ausente no crea documento');
-assert.equal(ctx.newDoc('x').counter, 1, 'documento nuevo empieza en 1');
 
 // 4. Reordenar no pierde ni duplica lineas.
 const lineas = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
@@ -89,7 +72,7 @@ assert.ok(!ILEGALES.test(largo), 'el nombre final no lleva ilegales');
 // 6. Toda url() de un CSS vendorizado apunta a un archivo real. Es el fallo que
 //    dejo los iconos en cuadritos, y ahora ademas protege el reapuntado a mano de
 //    las fuentes de KaTeX hacia vendor/mathlive/fonts: si alguien re-vendoriza
-//    KaTeX desde node_modules, esto falla en vez de romperse en silencio.
+//    KaTeX desde npm, esto falla en vez de romperse en silencio.
 const vendor = new URL('www/vendor/', root);
 const cssFiles = readdirSync(vendor, { recursive: true }).filter(f => String(f).endsWith('.css'));
 assert.ok(cssFiles.length >= 2, `se esperaban >=2 CSS vendorizados, hay ${cssFiles.length}`);
@@ -104,25 +87,6 @@ for (const rel of cssFiles) {
     }
 }
 assert.deepEqual(rotas, [], `url() que no resuelven:\n  ${rotas.join('\n  ')}`);
-
-// 7. Panel inferior. Dos motivos independientes lo ocultan y no deben pisarse.
-const panel = (mode, foco, plegado) => {
-    const r = ctx.panelState(mode, foco, plegado);
-    return `mode=${r.mode} keys=${r.keys}`;   // cadena: el objeto viene del realm del vm
-};
-assert.equal(panel('basic', false, false), 'mode=basic keys=true', 'sin nada de por medio, visible');
-assert.equal(panel('qwerty', true, false), 'mode=qwerty keys=false', 'campo nativo enfocado aparta el panel');
-assert.equal(panel('greek', false, true), 'mode=greek keys=false', 'plegado manual oculta las teclas');
-assert.equal(panel('greek', true, true), 'mode=greek keys=false', 'ambos a la vez');
-for (const mode of ['basic', 'qwerty', 'greek']) {
-    for (const foco of [true, false]) {
-        for (const plegado of [true, false]) {
-            const r = ctx.panelState(mode, foco, plegado);
-            assert.equal(r.mode, mode, 'la pestaña elegida nunca se pierde');
-            assert.equal(r.keys, !foco && !plegado, `keys incoherente (${mode}/${foco}/${plegado})`);
-        }
-    }
-}
 
 // 7b. Que campo oculta el panel propio. El bug: las lineas de texto del editor son
 //     <input type="text"> igual que #student-code, pero con inputmode="none" no abren
@@ -281,4 +245,4 @@ for (const perm of ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
 }
 assert.ok(/requestLegacyExternalStorage="true"/.test(manifest), 'Android 10 necesita requestLegacyExternalStorage para escribir en Documents');
 
-console.log(`ok — ${keys.length} teclas, ${ids.size} ids, migracion v1→v2, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes, Markdown, guardar`);
+console.log(`ok — ${keys.length} teclas, ${ids.size} ids, reordenar, nombres, panel, dialogos, ${recursos} url() vendorizadas, PDF por lotes, Markdown, guardar`);

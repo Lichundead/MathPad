@@ -1,7 +1,6 @@
 /* MathPad — lógica principal (sin dependencias de red) */
 
 const STORAGE_KEY = 'mathpad:docs:v2';
-const LEGACY_KEY = 'mathpad:lines:v1';   // se conserva: red de seguridad si v2 se corrompe
 
 // --- Configuración de MathLive para funcionar 100% offline ---
 if (window.MathfieldElement) {
@@ -9,39 +8,21 @@ if (window.MathfieldElement) {
     MathfieldElement.soundsDirectory = null;      // no empaquetamos sonidos
 }
 
-function newDoc(name, lines = [], counter = null) {
-    return {
-        id: Date.now() + Math.random(),
-        name,
-        lines,
-        counter: counter || (lines.length + 1)
-    };
+function newDoc(name) {
+    return { id: Date.now() + Math.random(), name, lines: [], counter: 1 };
 }
 
-// v1 guardaba un unico procedimiento suelto. Pura y fuera del closure a proposito:
-// es la ruta donde se pierde el trabajo del estudiante si falla, y asi se comprueba.
-function legacyToDocs(data) {
-    if (!data || !Array.isArray(data.lines) || data.lines.length === 0) return [];
-    return [newDoc('Procedimiento 1', data.lines, data.counter)];
-}
+// Una linea cuenta si tiene algo escrito. La usan el editor y todas las exportaciones.
+const hasText = l => !!l.rawText?.trim();
 
-// Mueve el elemento de `from` a `to` y devuelve un arreglo nuevo. Fuera de rango
-// o sin movimiento, devuelve una copia intacta. La usan las flechas y el arrastre.
-// Con el modo nativo fuera, esto vuelve a ser trivial: que pestaña esta elegida y
-// si las teclas se ven. Se ocultan por dos motivos independientes que no se pisan:
-// un campo nativo enfocado (#student-code, los dialogos) o el plegado manual.
-// Pura y fuera del closure para poder comprobarla sin navegador.
 // Un <input> solo cuenta como nativo si de verdad abre el teclado del sistema.
 // Las lineas de texto del editor tambien son <input type="text">, pero llevan
 // inputmode="none" justamente para que no salga: esas necesitan el panel propio.
 // Se mira el inputmode en vez de enumerar ids, asi un campo nuevo funciona solo.
 // El filtro por type sigue haciendo falta: las casillas del dialogo son <input>.
+// Pura y fuera del closure para poder comprobarla sin navegador.
 function abreTecladoNativo(el) {
     return !!el && el.tagName === 'INPUT' && el.type === 'text' && el.inputMode !== 'none';
-}
-
-function panelState(mode, nativeFocused, collapsed) {
-    return { mode, keys: !nativeFocused && !collapsed };
 }
 
 // Una tecla cambia de caja solo si es una letra. ',' y el espacio no, y si se les
@@ -51,6 +32,8 @@ function isCaseLetter(v) {
     return typeof v === 'string' && v.length === 1 && v.toLowerCase() !== v.toUpperCase();
 }
 
+// Mueve el elemento de `from` a `to` y devuelve un arreglo nuevo. Fuera de rango
+// o sin movimiento, devuelve una copia intacta. La usan las flechas y el arrastre.
 function moveItem(arr, from, to) {
     if (from < 0 || from >= arr.length || to < 0 || to >= arr.length || from === to) return arr.slice();
     const out = arr.slice();
@@ -99,12 +82,9 @@ function numberedName(fileName, n) {
 // Un renglon por linea con contenido, con el mismo numero que en el editor. La usa
 // «Evaluar» para el portapapeles.
 function promptLines(lines) {
-    return lines
-        .map((l, i) => [l, i + 1])
-        .filter(([l]) => l.rawText && l.rawText.trim() !== '')
-        .map(([l, n]) => l.type === 'text'
-            ? `[Línea ${n}] (Texto): ${l.rawText}`
-            : `[Línea ${n}] (Ecuación): $$ ${l.rawText} $$`);
+    return lines.flatMap((l, i) => !hasText(l) ? [] : [l.type === 'text'
+        ? `[Línea ${i + 1}] (Texto): ${l.rawText}`
+        : `[Línea ${i + 1}] (Ecuación): $$ ${l.rawText} $$`]);
 }
 
 // Los elegidos (indices), en el orden del selector y sin los vacios: una pagina o
@@ -122,7 +102,7 @@ function buildMarkdown(docs, studentCode, today) {
     docs.forEach((doc, i) => {
         out.push('', `## ${i + 1}. ${doc.name}`, '');
         doc.lines.forEach((l, j) => {
-            if (!l.rawText || !l.rawText.trim()) return;
+            if (!hasText(l)) return;
             out.push(`${j + 1}. ${l.type === 'text' ? l.rawText : `$$${l.rawText}$$`}`);
         });
     });
@@ -177,7 +157,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- DOM ---
     const editorArea = document.getElementById('editor-area');
     const btnNewLine = document.getElementById('btn-new-line');
-    const btnClear = document.getElementById('btn-clear');
     const keyboardGrid = document.getElementById('keyboard-grid');
     const tabBasic = document.getElementById('tab-basic');
     const tabGreek = document.getElementById('tab-greek');
@@ -190,8 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnEvalIA = document.getElementById('btn-eval-ia');
     const studentCodeInput = document.getElementById('student-code');
     const captureStage = document.getElementById('capture-stage');
-    const docPicker = document.getElementById('doc-picker');
-    const docButton = document.getElementById('doc-button');
+    const sidebar = document.getElementById('sidebar');
     const docName = document.getElementById('doc-name');
     const docMenu = document.getElementById('doc-menu');
     const dialogBackdrop = document.getElementById('dialog-backdrop');
@@ -237,19 +215,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // No borra LEGACY_KEY: si algo sale mal, el trabajo sigue ahi.
-    function migrateLegacy() {
-        try {
-            const raw = localStorage.getItem(LEGACY_KEY);
-            if (!raw) return;
-            const data = JSON.parse(raw);
-            if (data && data.studentCode) studentCodeInput.value = data.studentCode;
-            docs = legacyToDocs(data);
-        } catch (e) {
-            console.warn('No se pudo migrar v1:', e);
-        }
-    }
-
     function load() {
         try {
             const raw = localStorage.getItem(STORAGE_KEY);
@@ -258,8 +223,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (Array.isArray(data.docs)) docs = data.docs;
                 activeDocId = data.activeDocId;
                 if (data.studentCode) studentCodeInput.value = data.studentCode;
-            } else {
-                migrateLegacy();
             }
         } catch (e) {
             console.warn('No se pudo cargar:', e);
@@ -414,16 +377,6 @@ document.addEventListener('DOMContentLoaded', () => {
             save();
         });
 
-        // Casillas y no «exportar todos» a secas: en el taller conviven los ejercicios
-        // terminados con borradores. Salen todas marcadas, asi que exportar todo
-        // sigue siendo un solo toque.
-        opcion('📄 PDF de varios…', async () => {
-            closeDocMenu();
-            save();
-            const picked = await askDialog('Procedimientos para el PDF', null, 'Exportar', docs.map(d => d.name));
-            if (picked) exportPdf(picked);
-        });
-
         opcion('➕ Nuevo…', async () => {
             closeDocMenu();
             const name = await askText('Nombre del procedimiento');
@@ -434,29 +387,24 @@ document.addEventListener('DOMContentLoaded', () => {
             loadDoc(doc.id);
             createNewLine();         // guarda al final
         });
-    }
 
-    function docMenuOpen() {
-        return !docMenu.hidden;
-    }
-
-    function closeDocMenu() {
-        docMenu.hidden = true;
-        docButton.setAttribute('aria-expanded', 'false');
-    }
-
-    docButton.addEventListener('click', () => {
-        if (docMenuOpen()) {
+        // Aqui y no en la cabecera: junto a «Compartir» se tocaba sin querer.
+        opcion('🗑️ Borrar…', () => {
             closeDocMenu();
-            return;
-        }
-        docMenu.hidden = false;
-        docButton.setAttribute('aria-expanded', 'true');
-    });
+            clearDoc();
+        });
+    }
 
-    document.addEventListener('pointerdown', (e) => {
-        if (docMenuOpen() && !docPicker.contains(e.target)) closeDocMenu();
-    });
+    const docMenuOpen = () => sidebar.open;
+    const closeDocMenu = () => sidebar.close();
+
+    document.getElementById('menu-button').addEventListener('click', () => sidebar.showModal());
+
+    // Se cierra antes de que actue la opcion (fase de captura): un <dialog> modal
+    // deja inerte el resto, y el dialogo propio de confirmar quedaria debajo.
+    sidebar.addEventListener('click', (e) => {
+        if (e.target === sidebar || e.target.closest('button, .doc-option')) closeDocMenu();
+    }, true);
 
     function loadDoc(id) {
         activeDocId = id;
@@ -638,11 +586,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // activa manda el teclado del sistema: apilarle encima el propio dejaba el
     // editor en una franja de una linea. La barra de acciones nunca se oculta,
     // asi queda apoyada justo sobre el teclado nativo.
+    // Las teclas se ocultan por dos motivos que no se pisan: un campo nativo
+    // enfocado (#student-code, los dialogos) o el plegado manual.
     function syncKeyboardPanel() {
-        const st = panelState(panelMode, abreTecladoNativo(document.activeElement), keyboardCollapsed);
+        const keys = !abreTecladoNativo(document.activeElement) && !keyboardCollapsed;
 
         TABS.forEach(([id, tab, grid]) => {
-            const on = id === st.mode;
+            const on = id === panelMode;
             tab.classList.toggle('text-blue-600', on);
             tab.classList.toggle('border-b-2', on);
             tab.classList.toggle('border-blue-600', on);
@@ -650,7 +600,7 @@ document.addEventListener('DOMContentLoaded', () => {
             grid.style.display = on ? (id === 'qwerty' ? 'flex' : 'grid') : 'none';
         });
 
-        keyboardContainer.style.display = st.keys ? '' : 'none';
+        keyboardContainer.style.display = keys ? '' : 'none';
         btnToggleKeyboard.innerHTML = keyboardCollapsed
             ? '<i class="fa-solid fa-chevron-up"></i>'
             : '<i class="fa-solid fa-chevron-down"></i>';
@@ -687,7 +637,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function onDragMove(e) {
         if (!drag) return;
         const row = document.elementFromPoint(e.clientX, e.clientY);
-        const target = row && row.closest ? row.closest('.line-container') : null;
+        const target = row?.closest('.line-container');
         if (target && target.dataset.index !== undefined) {
             drag.to = Number(target.dataset.index);
             markDropTarget(drag.to);
@@ -721,44 +671,25 @@ document.addEventListener('DOMContentLoaded', () => {
         return true;
     }
 
-    function hasContent() {
-        return linesData.some(l => l.rawText && l.rawText.trim() !== '');
-    }
 
     // --- Evaluar: copiar el procedimiento como texto plano para una IA ---
 
     function buildPromptText() {
-        const studentCode = studentCodeInput.value.trim();
-        let promptText = '';
-
-        if (studentCode !== '') {
-            promptText += `Estudiante: ${studentCode}\n\n`;
-        }
-
-        return promptText + promptLines(linesData).map(l => l + '\n').join('');
-    }
-
-    // Capacitor sirve por https://localhost y `npm run serve` por http://localhost:
-    // los dos son contextos seguros, asi que la API moderna siempre esta disponible.
-    async function copyToClipboard(text) {
-        try {
-            await navigator.clipboard.writeText(text);
-            return true;
-        } catch (e) {
-            console.error('Error al copiar:', e);
-            return false;
-        }
+        const code = studentCodeInput.value.trim();
+        return (code ? `Estudiante: ${code}\n\n` : '') + promptLines(linesData).map(l => l + '\n').join('');
     }
 
     btnEvalIA.addEventListener('click', async () => {
         deactivate();
 
-        if (!hasContent()) {
+        if (!linesData.some(hasText)) {
             showToast('No hay contenido para evaluar');
             return;
         }
 
-        const ok = await copyToClipboard(buildPromptText());
+        // Capacitor sirve por https://localhost y `npm run serve` por http://localhost:
+        // los dos son contextos seguros, asi que la API moderna siempre esta disponible.
+        const ok = await navigator.clipboard.writeText(buildPromptText()).then(() => true, () => false);
         showToast(ok ? '¡Procedimiento copiado para la IA!' : 'No se pudo copiar el texto');
     });
 
@@ -770,7 +701,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildCaptureStage(lines) {
         captureStage.innerHTML = '';
         lines.forEach((lineObj, index) => {
-            if (!lineObj.rawText || !lineObj.rawText.trim()) return;
+            if (!hasText(lineObj)) return;
 
             const row = document.createElement('div');
             row.className = 'capture-line';
@@ -829,9 +760,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const a = document.createElement('a');
         a.href = url;
         a.download = fileName;
-        document.body.appendChild(a);
         a.click();
-        document.body.removeChild(a);
         URL.revokeObjectURL(url);
         showToast(fileName.endsWith('.png') ? 'Imagen descargada' : 'Archivo descargado');
     }
@@ -916,7 +845,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnShare.addEventListener('click', async () => {
         deactivate();
 
-        if (!hasContent()) {
+        if (!linesData.some(hasText)) {
             showToast('No hay contenido para compartir');
             return;
         }
@@ -1007,6 +936,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnPdf.addEventListener('click', () => exportPdf([docs.indexOf(currentDoc())]));
 
+    // Casillas y no «exportar todos» a secas: en el taller conviven los ejercicios
+    // terminados con borradores. Salen todas marcadas, asi que exportar todo
+    // sigue siendo un solo toque.
+    document.getElementById('btn-pdf-varios').addEventListener('click', async () => {
+        save();
+        const picked = await askDialog('Procedimientos para el PDF', null, 'Exportar', docs.map(d => d.name));
+        if (picked) exportPdf(picked);
+    });
+
     // Todos los procedimientos del estudiante en un solo .md, sin preguntar: es lo
     // que se le pasa a la IA y un ejercicio de menos es una nota injusta.
     btnMd.addEventListener('click', async () => {
@@ -1034,15 +972,11 @@ document.addEventListener('DOMContentLoaded', () => {
     function insertTextAtCursor(textToInsert, plainText) {
         if (!activeInputForKeyboard) return;
 
-        if (activeInputForKeyboard.tagName && activeInputForKeyboard.tagName.toLowerCase() === 'input') {
-            const txt = plainText || textToInsert;
-
-            const start = activeInputForKeyboard.selectionStart;
-            const text = activeInputForKeyboard.value;
-            activeInputForKeyboard.value = text.substring(0, start) + txt + text.substring(activeInputForKeyboard.selectionEnd);
-            activeInputForKeyboard.selectionStart = activeInputForKeyboard.selectionEnd = start + txt.length;
-            activeInputForKeyboard.dispatchEvent(new Event('input'));
-            activeInputForKeyboard.focus();
+        const el = activeInputForKeyboard;
+        if (el.tagName === 'INPUT') {
+            el.setRangeText(plainText || textToInsert, el.selectionStart, el.selectionEnd, 'end');
+            el.dispatchEvent(new Event('input'));
+            el.focus();
             return;
         }
 
@@ -1054,15 +988,15 @@ document.addEventListener('DOMContentLoaded', () => {
     function deleteBackward() {
         if (!activeInputForKeyboard) return;
 
-        if (activeInputForKeyboard.tagName && activeInputForKeyboard.tagName.toLowerCase() === 'input') {
-            const start = activeInputForKeyboard.selectionStart;
-            if (start > 0) {
-                const text = activeInputForKeyboard.value;
-                activeInputForKeyboard.value = text.substring(0, start - 1) + text.substring(activeInputForKeyboard.selectionEnd);
-                activeInputForKeyboard.selectionStart = activeInputForKeyboard.selectionEnd = start - 1;
-                activeInputForKeyboard.dispatchEvent(new Event('input'));
+        const el = activeInputForKeyboard;
+        if (el.tagName === 'INPUT') {
+            // Con seleccion borra la seleccion; sin ella, el caracter anterior.
+            const { selectionStart: s, selectionEnd: e } = el;
+            if (e > 0) {
+                el.setRangeText('', s === e ? s - 1 : s, e, 'end');
+                el.dispatchEvent(new Event('input'));
             }
-            activeInputForKeyboard.focus();
+            el.focus();
             return;
         }
 
@@ -1076,12 +1010,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // movería) y de paso evita el click sintético: con touchstart+preventDefault
     // Android cancelaba ese click y el handler no llegaba a ejecutarse nunca.
     function bindKey(el, handler) {
-        const run = (e) => {
+        el.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             handler();
-        };
-        if (window.PointerEvent) el.addEventListener('pointerdown', run);
-        else el.addEventListener('click', run);
+        });
     }
 
     document.querySelectorAll('.math-key[data-insert]').forEach(btn => {
@@ -1107,7 +1039,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Boton atras de Android: sale del modo edicion; solo cierra si no habia nada abierto.
     // Con un listener registrado, Capacitor deja de cerrar la app por su cuenta.
-    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    const capApp = window.Capacitor?.Plugins?.App;
     if (capApp) {
         capApp.addListener('backButton', () => {
             if (dialogOpen()) return closeDialog(dialogValue(false));
@@ -1116,7 +1048,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    btnClear.addEventListener('click', async () => {
+    async function clearDoc() {
         if (docs.length > 1) {
             if (!await askConfirm(`¿Borrar el procedimiento «${currentDoc().name}»?`)) return;
             docs = docs.filter(d => d.id !== activeDocId);
@@ -1134,7 +1066,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('Pizarra limpia');
             createNewLine();
         }
-    });
+    }
 
     btnToggleKeyboard.addEventListener('click', () => {
         keyboardCollapsed = !keyboardCollapsed;
@@ -1147,7 +1079,6 @@ document.addEventListener('DOMContentLoaded', () => {
         editorArea.querySelector('.line-container.active')?.scrollIntoView({ block: 'center' });
     });
 
-    // [pestana, panel, display]. Una pestana nueva es una fila mas.
     TABS.forEach(([id, tab]) => tab.addEventListener('click', () => {
         panelMode = id;
         syncKeyboardPanel();
