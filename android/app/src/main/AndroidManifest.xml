@@ -13,8 +13,6 @@
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
-            android:label="@string/title_activity_main"
-            android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
@@ -39,7 +37,6 @@
 
     <!-- Permissions -->
 
-    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Guardar en Documents/MathPad. Solo Android 10 (API 29) o anterior pide
          permiso; desde Android 11 la app escribe sus propios archivos sin el.
          requestLegacyExternalStorage es para Android 10: sin el, con targetSdk
