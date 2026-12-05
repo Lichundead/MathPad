@@ -53,6 +53,22 @@ class LatexTest {
             .forEach { val once = parseLatex(it); assertEquals(once, parseLatex(writeLatex(once))) }
     }
 
+    // Salida real de MathLive 0.110 en la v0.0.2 (emulador, teclas de index.html).
+    private val mathlive = listOf(
+        "x^{2+3x=0}", "\\frac12", "\\frac{\\placeholder{}}{\\placeholder{}}", "\\sqrt{x+1}",
+        "\\sqrt[3]{27}", "x_{1\\cdot y\\div2}", "\\begin{cases}x+y=1\\\\ x-y=2\\end{cases}",
+        "(x+1)^2", "sin(x)", "\\pi r^{2;áñ}", "\\alpha+\\Omega\\theta", "2.5\\cdot10^{-3}", "(x"
+    )
+
+    @Test fun mathlive_real_se_entiende_entero() {
+        fun raws(r: Row): List<Raw> = r.items.flatMap { n -> (if (n is Raw) listOf(n) else emptyList()) + n.rows.flatMap(::raws) }
+        mathlive.forEach {
+            val once = parseLatex(it)
+            assertEquals("no debería quedar nada sin entender en $it", emptyList<Raw>(), raws(once))
+            assertEquals(once, parseLatex(writeLatex(once)))
+        }
+    }
+
     @Test fun simbolos() {
         assertEquals(Glyph("π", Kind.Var), glyphOf("\\pi"))
         assertEquals(Kind.Fn, glyphOf("\\sin").kind)
