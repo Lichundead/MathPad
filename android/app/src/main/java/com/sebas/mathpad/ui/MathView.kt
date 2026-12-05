@@ -42,12 +42,13 @@ fun MathFormula(
     modifier: Modifier = Modifier,
     size: TextUnit = 22.sp,
     caret: Pair<Row, Int>? = null,
+    hint: Float = 0.35f,               // opacidad de los huecos vacíos; en las teclas, más visibles
 ) {
     val fonts = rememberMathFonts()
     val density = LocalDensity.current
     val ink = MaterialTheme.colorScheme.onSurface
     val caretColor = MaterialTheme.colorScheme.primary
-    val colors = remember(ink) { Colors(ink.toArgb(), ink.copy(alpha = 0.35f).toArgb(), ink.copy(alpha = 0.5f).toArgb()) }
+    val colors = remember(ink, hint) { Colors(ink.toArgb(), ink.copy(alpha = hint).toArgb(), ink.copy(alpha = 0.5f).toArgb()) }
     val px = with(density) { size.toPx() }
     val f = remember(version, px, colors) { layoutFormula(root, fonts, px, colors) }
     val pad = with(density) { 2.sp.toPx() }
