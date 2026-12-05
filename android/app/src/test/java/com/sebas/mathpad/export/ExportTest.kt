@@ -17,6 +17,10 @@ class ExportTest {
         assertEquals("A1B2", sanitizeFilePart("  A1/B2  "))
         assertEquals("nombre", sanitizeFilePart("nombre..."))
         assertEquals("", sanitizeFilePart(null))
+        // Puntos finales seguidos de espacios: antes quedaba «Tarea.» y el archivo «Tarea..pdf».
+        assertEquals("Tarea", sanitizeFilePart("Tarea. "))
+        assertEquals("a", sanitizeFilePart("a . . ."))
+        assertEquals("A1 - Tarea.pdf", buildExportName("A1", "Tarea. ", "pdf", "2026-12-05"))
 
         assertEquals("A1 - Taller.pdf", buildExportName("A1", "Taller", "pdf", "2026-09-19"))
         assertEquals("Taller.pdf", buildExportName("", "Taller", "pdf", "2026-09-19"))

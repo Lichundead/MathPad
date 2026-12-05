@@ -15,7 +15,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = project.hasProperty('appVersionCode') ? appVersionCode.toInteger() : 1
-        versionName = project.hasProperty('appVersionName') ? appVersionName : '1.0.0'   // el release lo toma del tag vX.Y.Z
+        versionName = project.hasProperty('appVersionName') ? appVersionName : '1.0.1'   // el release lo toma del tag vX.Y.Z
     }
 
     signingConfigs {

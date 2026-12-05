@@ -58,8 +58,8 @@ private const val PAGE_H = 842f
 private const val MARGIN = 36f
 
 // Cada procedimiento en página nueva, con su nombre, y el código del estudiante
-// arriba de todas: las hojas sueltas de 33 estudiantes se mezclan. Las filas no se
-// parten entre páginas; una sola fila más alta que la hoja se encoge hasta caber.
+// arriba de todas: las hojas sueltas de 33 estudiantes se mezclan. Dónde va cada fila
+// lo decide placeRows.
 fun renderPdf(docs: List<Doc>, code: String, fonts: MathFonts): ByteArray {
     val pdf = PdfDocument()
     val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = 14f; color = INK }
@@ -81,13 +81,12 @@ fun renderPdf(docs: List<Doc>, code: String, fonts: MathFonts): ByteArray {
         val t = StaticLayout.Builder.obtain(doc.name, 0, doc.name.length, title, width.toInt()).build()
         page!!.canvas.let { c -> c.save(); c.translate(MARGIN, y); t.draw(c); c.restore() }
         y += t.height + 8f
-        blocks(doc.lines, fonts, 14f, width).forEach { b ->
-            val room = PAGE_H - MARGIN * 2
-            val s = minOf(1f, room / b.h)
-            if (y + b.h * s > PAGE_H - MARGIN) newPage()
+        val rows = blocks(doc.lines, fonts, 14f, width)
+        var at = 0
+        placeRows(rows.map { it.h }, y, MARGIN, PAGE_H - MARGIN).forEachIndexed { i, p ->
+            if (p.page > at) { newPage(); at = p.page }
             val c = page!!.canvas
-            c.save(); c.translate(MARGIN, y); c.scale(s, s); b.draw(c, 0f, 0f); c.restore()
-            y += b.h * s
+            c.save(); c.translate(MARGIN, p.y); c.scale(p.scale, p.scale); rows[i].draw(c, 0f, 0f); c.restore()
         }
     }
     page?.let(pdf::finishPage)

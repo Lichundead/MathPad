@@ -12,7 +12,7 @@ fun sanitizeFilePart(value: String?): String = (value ?: "")
     .replace(Regex("[/\\\\:*?\"<>|]"), "")
     .replace(Regex("[\\u0000-\\u001f\\u007f]"), " ")
     .replace(Regex("\\s+"), " ")
-    .replace(Regex("\\.+$"), "")
+    .replace(Regex("[.\\s]+$"), "")     // «Tarea. » también: puntos y espacios del final, juntos
     .trim()
 
 // En bytes, no en caracteres: una vocal con tilde ocupa dos en UTF-8 y el límite de
@@ -67,4 +67,20 @@ fun buildMarkdown(docs: List<Doc>, code: String, today: String): String {
         }
     }
     return out.joinToString("\n") + "\n"
+}
+
+// Dónde va cada fila de un procedimiento en el PDF: página (0 = la del título), y y escala.
+// Las filas no se parten: la que no cabe pasa a la página siguiente. Pero si la página aún
+// no tiene ninguna fila, se encoge para caber en lo que queda: el título nunca queda solo.
+data class Placement(val page: Int, val y: Float, val scale: Float)
+
+fun placeRows(heights: List<Float>, firstY: Float, top: Float, bottom: Float): List<Placement> {
+    var page = 0
+    var y = firstY
+    var empty = true
+    return heights.map { h ->
+        if (!empty && y + h > bottom) { page++; y = top; empty = true }
+        val s = minOf(1f, (bottom - y) / h)
+        Placement(page, y, s).also { y += h * s; empty = false }
+    }
 }
