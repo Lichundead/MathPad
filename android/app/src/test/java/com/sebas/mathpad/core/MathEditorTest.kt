@@ -63,6 +63,28 @@ class MathEditorTest {
         assertEquals("\\begin{cases}x=1\\\\y=2\\end{cases}", e.latex())
     }
 
+    // Revisión #2: un ⌫ no puede borrar de golpe una fórmula que el motor no entiende.
+    @Test fun borrar_lo_desconocido_va_de_a_un_caracter() {
+        val e = MathEditor("\\mathbb{R}x+\\begin{pmatrix}1\\end{pmatrix}")
+        e.backspace()
+        assertEquals("\\mathbb{R}x+\\begin{pmatrix}1\\end{pmatrix", e.latex())
+    }
+
+    // Revisión #6: x^{2}^{3} no es LaTeX válido.
+    @Test fun dos_potencias_seguidas_dan_latex_valido() {
+        val e = MathEditor("").type("x", "^{#?}", "2")
+        e.right()
+        e.type("^{#?}", "3")
+        assertEquals("{x^{2}}^{3}", e.latex())
+    }
+
+    @Test fun subindice_y_potencia_se_juntan() {
+        val e = MathEditor("").type("x", "_{#?}", "1")
+        e.right()
+        e.type("^{#?}", "2")
+        assertEquals("x_{1}^{2}", e.latex())
+    }
+
     @Test fun linea_rota_se_puede_ampliar_sin_perderla() {
         val e = MathEditor("\\frac{1}{")
         e.type("+", "1")

@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import com.sebas.mathpad.core.Cases
 import com.sebas.mathpad.core.Fence
 import com.sebas.mathpad.core.Frac
+import com.sebas.mathpad.core.Group
 import com.sebas.mathpad.core.Kind
 import com.sebas.mathpad.core.Node
 import com.sebas.mathpad.core.Raw
@@ -166,6 +167,7 @@ private class Typesetter(val fonts: MathFonts, val colors: Colors, val base: Flo
         is Cases -> cases(n, em)
         is Fence -> fence(n, em)
         is Script -> script(n, null, em)
+        is Group -> row(n.body, em, top = n.body.items.isEmpty())   // «{}» vacío no dibuja hueco
     }
 
     fun sym(s: String, em: Float): Box {

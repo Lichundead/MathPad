@@ -43,6 +43,12 @@ class LatexTest {
             }
     }
 
+    // Revisión #4: las llaves agrupan; quitarlas cambia la matemática.
+    @Test fun grupos_se_conservan() {
+        listOf("{a+b}^{2}", "{}^{14}C", "x^{{a}}").forEach { assertEquals(it, roundTrip(it)) }
+        assertTrue(parseLatex("{a+b}^{2}").items[0] is Group)
+    }
+
     @Test fun vacio() {
         assertTrue(parseLatex("").items.isEmpty())
         assertEquals("", roundTrip("   "))

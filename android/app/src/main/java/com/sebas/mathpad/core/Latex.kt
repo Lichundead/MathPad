@@ -25,6 +25,10 @@ data class Cases(val lines: MutableList<Row>) : Node {
 data class Fence(val open: String, val close: String, val body: Row) : Node {
     override val rows get() = listOf(body)
 }
+// {…} suelto. Agrupa: en «{a+b}^{2}» el exponente es de todo el grupo.
+data class Group(val body: Row) : Node {
+    override val rows get() = listOf(body)
+}
 
 enum class Kind { Ord, Var, Bin, Rel, Fn, Open, Close, Punct, Space }
 
@@ -134,7 +138,7 @@ private class Parser(val src: String) {
                         else -> Script(null, arg)
                     }
                 }
-                "{" -> r.items += row { it == "}" }.items.also { expect("}") }
+                "{" -> r.items += Group(row { it == "}" }.also { expect("}") })
                 else -> node(tok)?.let { r.items += it }
             }
         }
@@ -256,5 +260,6 @@ private fun StringBuilder.writeRow(r: Row): Unit = r.items.forEach { n ->
             append("\\end{cases}")
         }
         is Fence -> { append("\\left"); tok(n.open); writeRow(n.body); append("\\right"); tok(n.close) }
+        is Group -> group(n.body)
     }
 }
