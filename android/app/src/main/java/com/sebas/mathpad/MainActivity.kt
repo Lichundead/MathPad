@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) { store.save(it) }
                     }
                 }
-                EditorScreen(m, onDeliver = {})
+                EditorScreen(m)
             }
         }
     }

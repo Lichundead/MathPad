@@ -89,11 +89,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(model: EditorModel, onDeliver: () -> Unit) {
+fun EditorScreen(model: EditorModel) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var docsOpen by remember { mutableStateOf(false) }
+    var deliverOpen by remember { mutableStateOf(false) }
 
     BackHandler(enabled = model.activeId != null) { focus.clearFocus(); model.activate(null) }
 
@@ -113,7 +114,7 @@ fun EditorScreen(model: EditorModel, onDeliver: () -> Unit) {
                     }
                 },
                 actions = {
-                    FilledTonalButton(onClick = { focus.clearFocus(); model.activate(null); onDeliver() },
+                    FilledTonalButton(onClick = { focus.clearFocus(); model.activate(null); deliverOpen = true },
                         modifier = Modifier.padding(end = 8.dp)) {
                         Icon(painterResource(R.drawable.ic_send), contentDescription = null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -150,6 +151,9 @@ fun EditorScreen(model: EditorModel, onDeliver: () -> Unit) {
     }
 
     if (docsOpen) DocsSheet(model, onClose = { docsOpen = false })
+    if (deliverOpen) DeliverSheet(model, onClose = { deliverOpen = false }) { msg ->
+        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg, withDismissAction = true) }
+    }
 }
 
 @Composable
