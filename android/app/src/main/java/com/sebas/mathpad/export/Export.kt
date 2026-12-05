@@ -12,7 +12,7 @@ fun sanitizeFilePart(value: String?): String = (value ?: "")
     .replace(Regex("[/\\\\:*?\"<>|]"), "")
     .replace(Regex("[\\u0000-\\u001f\\u007f]"), " ")
     .replace(Regex("\\s+"), " ")
-    .replace(Regex("\\.+$"), "")
+    .replace(Regex("[.\\s]+$"), "")     // «Tarea. » también: puntos y espacios del final, juntos
     .trim()
 
 // En bytes, no en caracteres: una vocal con tilde ocupa dos en UTF-8 y el límite de
