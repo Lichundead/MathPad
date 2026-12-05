@@ -1,111 +1,82 @@
-# MathPad — Android (Capacitor)
+# MathPad
 
-Editor de procedimientos matemáticos, empaquetado como app Android nativa.
-**Funciona 100% sin internet**: MathLive, KaTeX, html2canvas, Font Awesome y
-Tailwind están compilados/vendorizados dentro de `www/vendor` y `www/css`.
+Editor de procedimientos matemáticos para Android. El estudiante escribe su
+procedimiento línea a línea, fórmulas y texto, y lo entrega en PDF, imagen o
+Markdown para la IA. **Funciona sin internet**: la app no pide ese permiso.
+
+Desde la v1.0.0 es una app nativa (Kotlin + Jetpack Compose). Las versiones 0.0.x
+eran una web empaquetada con Capacitor; al instalar la 1.0.0 encima, sus
+procedimientos se migran solos en el primer arranque.
 
 ---
 
 ## Requisitos
 
-- Node 18+ (probado con Node 22)
-- Android Studio (incluye el SDK y el JDK que Gradle necesita)
-- Variable `ANDROID_HOME` apuntando al SDK (Android Studio la configura sola)
+- **JDK 25**
+- **Android SDK** con la plataforma 37.2 (Android Studio la instala; o las
+  command-line tools: `sdkmanager "platforms;android-37.2" "build-tools;37.0.0"`)
+- `android/local.properties` con `sdk.dir=/ruta/al/sdk` si `ANDROID_HOME` no está definido
 
-## Puesta en marcha
+## Comandos
 
-```bash
-npm install          # el proyecto viene sin node_modules
-npm run build:css    # compila Tailwind -> www/css/styles.css
-npm run serve        # opcional: probar en el navegador -> http://localhost:5173
-```
-
-> Ábrelo con un servidor, no con `file://`: las fuentes de MathLive y KaTeX
-> se bloquean por CORS al abrir el HTML directamente desde el disco.
-
-## Generar la app
+Todo desde `android/`:
 
 ```bash
-npm run android      # compila CSS, sincroniza y abre Android Studio
+./gradlew testDebugUnitTest      # tests (JVM, sin dispositivo)
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug           # instala en el teléfono o emulador conectado
 ```
 
-En Android Studio: **Run ▶** con el teléfono conectado (depuración USB activada).
-
-Para un APK de debug sin abrir el IDE:
+APK de release local (sin keystore sale sin firmar):
 
 ```bash
-npm run apk
-# resultado: android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease -PappVersionName=1.0.0 -PappVersionCode=100
 ```
 
-Ese APK lo puedes pasar al teléfono e instalarlo activando "orígenes desconocidos".
+`versionCode` tiene que ser mayor que el de la versión instalada, o Android no la
+deja instalar encima.
 
-## Si cambias algo en `www/`
+## Versiones
 
-Siempre `npm run sync` antes de volver a compilar: Capacitor copia `www/`
-dentro de `android/app/src/main/assets/public`. Si editas y compilas sin
-sincronizar, verás la versión vieja.
+[Versionado semántico](https://semver.org/lang/es/). El número sale del tag:
+`git tag v1.0.0 && git push origin v1.0.0` lanza el workflow *Release APK*, que
+publica `MathPad-v1.0.0.apk` firmado. El `versionCode` es el número de ejecución
+de GitHub Actions, que siempre crece.
 
-## APK firmado (para distribuir o subir a Play Store)
+## Firma
 
-```bash
-keytool -genkey -v -keystore mathpad.keystore -alias mathpad \
-  -keyalg RSA -keysize 2048 -validity 10000
-```
+El release se firma con el keystore guardado en los secretos del repositorio
+(`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
+Guarda el keystore y su contraseña: sin ese archivo no se pueden publicar
+actualizaciones de la misma app nunca más. Y la 1.0.0 solo se instala encima de
+la 0.0.x si va firmada con el mismo.
 
-Luego en Android Studio: **Build → Generate Signed Bundle / APK**.
-Guarda el keystore y su contraseña: sin ese archivo no puedes publicar
-actualizaciones de la misma app nunca más.
+## Compilar sin Android Studio (GitHub Actions)
 
----
-
-## Qué cambió respecto al HTML original
-
-| Problema | Solución |
-|---|---|
-| Librerías por CDN (app inservible sin datos) | Todo vendorizado en `www/vendor`; Tailwind compilado con su CLI |
-| `height: calc(100vh - 250px)` peleaba con el flex y con el teclado del sistema | El layout ahora es `100dvh` + `flex-1 min-h-0`; el teclado dejó de ser `position: fixed` |
-| Android abría su teclado nativo sobre el teclado propio en las líneas de texto | `inputmode="none"` en esos inputs |
-| html2canvas no ve el Shadow DOM de MathLive → fórmulas en blanco en la imagen | La imagen se genera desde un lienzo oculto (`#capture-stage`) donde el LaTeX se pinta con KaTeX |
-| `navigator.share` no siempre existe dentro del WebView | Ruta nativa con `@capacitor/filesystem` + `@capacitor/share`, con fallback web |
-| Al cerrar la app se perdía todo | Autoguardado en `localStorage` |
-| Notch / barra de navegación tapando la UI | `env(safe-area-inset-*)` en header y barra de acciones |
-| MathLive intentaba descargar fuentes y sonidos | `fontsDirectory` local y `soundsDirectory = null` |
+1. Pestaña **Actions** → workflow *Build APK* → **Run workflow**.
+   También corre solo con cada push a `main`. Si un test falla, no hay APK.
+2. Al terminar, descarga el artefacto `mathpad-debug-apk` (viene en .zip).
+3. Pásalo al teléfono e instálalo permitiendo «instalar apps desconocidas».
 
 ## Estructura
 
 ```
-www/
-  index.html          # sin una sola etiqueta <script src="https://...">
-  css/input.css       # fuente Tailwind + estilos propios
-  css/styles.css      # generado, no lo edites a mano
-  js/app.js           # toda la lógica
-  vendor/             # mathlive, katex, html2canvas, fontawesome
-android/              # proyecto nativo (generado por Capacitor)
-capacitor.config.json # appId: com.sebas.mathpad
+android/app/src/main/java/com/sebas/mathpad/
+  core/      árbol de la fórmula, LaTeX de ida y vuelta, editor con cursor
+  render/    composición tipográfica sobre Canvas (pantalla, PNG y PDF)
+  data/      procedimientos, docs.json y la migración desde la 0.0.x
+  ui/        pantalla del editor, teclado matemático, hojas de menú y entrega
+  export/    PDF, imagen, Markdown, guardar en Documents/MathPad y compartir
+android/app/src/test/   tests JVM
+android/app/src/main/res/font/   KaTeX Main y Math-Italic
 ```
 
-## Ideas para después
-
-- Icono propio: Android Studio → `res` → clic derecho → *Image Asset*
-- Botón atrás de Android para salir del modo edición (`@capacitor/app`)
-- Exportar a PDF además de PNG
-- Guardar varios procedimientos con nombre, no solo el último
-
----
-
-## Compilar sin Android Studio (GitHub Actions)
-
-1. Sube el proyecto a un repo de GitHub (`android/` incluido, `node_modules/` no).
-2. Pestaña **Actions** → workflow *Build APK* → **Run workflow**.
-   También corre solo con cada push a `main`.
-3. Cuando termine (~4-6 min), entra al run y descarga el artefacto
-   `mathpad-debug-apk`. Viene en .zip; dentro está `app-debug.apk`.
-4. Pásalo al teléfono e instálalo permitiendo "instalar apps desconocidas"
-   para la app desde la que lo abras (archivos, Drive, etc.).
-
-El workflow está en `.github/workflows/android.yml`.
+Los procedimientos se guardan en `docs.json` dentro de la app, con el mismo
+formato que la versión web (`mathpad:docs:v2`). Las fórmulas se guardan en LaTeX:
+lo que el motor no entiende se muestra tal cual y no se reescribe hasta que el
+estudiante edita esa línea.
 
 ## Licencia
 
-MIT. Ver [LICENSE](LICENSE).
+MIT. Ver [LICENSE](LICENSE). Las fuentes de `res/font` son de
+[KaTeX](https://github.com/KaTeX/KaTeX) (MIT).
