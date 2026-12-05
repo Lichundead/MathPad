@@ -43,6 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -143,7 +144,8 @@ fun EditorScreen(model: EditorModel) {
                     val undo = model.delete(id) ?: return@Lines
                     scope.launch {
                         snackbar.currentSnackbarData?.dismiss()
-                        if (snackbar.showSnackbar("Línea ${undo.at + 1} borrada", "Deshacer", withDismissAction = true)
+                        if (snackbar.showSnackbar("Línea ${undo.at + 1} borrada", "Deshacer", withDismissAction = true,
+                            duration = SnackbarDuration.Long)     // con acción, por defecto no se cierra nunca
                             == SnackbarResult.ActionPerformed) model.undoDelete(undo)
                     }
                 })
