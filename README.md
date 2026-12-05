@@ -105,3 +105,7 @@ capacitor.config.json # appId: com.sebas.mathpad
    para la app desde la que lo abras (archivos, Drive, etc.).
 
 El workflow está en `.github/workflows/android.yml`.
+
+## Licencia
+
+MIT. Ver [LICENSE](LICENSE).

@@ -10,7 +10,7 @@
     "apk": "npm run sync && cd android && ./gradlew assembleDebug",
     "check": "node check.mjs"
   },
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@capacitor/app": "^8.1.1",
     "@capacitor/core": "^8.5.2",
