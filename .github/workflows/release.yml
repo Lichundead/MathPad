@@ -19,15 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-          cache: "npm"
-
       - uses: actions/setup-java@v5
         with:
           distribution: "temurin"
-          java-version: "21"
+          java-version: "25"
+          cache: "gradle"
 
       - name: Determinar versión
         id: v
@@ -41,12 +37,6 @@ jobs:
           # versionCode debe crecer siempre; el número de ejecución sirve y nunca repite
           echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "Publicando v$VERSION (versionCode $GITHUB_RUN_NUMBER)"
-
-      - name: Instalar dependencias
-        run: npm ci
-
-      - name: Compilar CSS, validar y sincronizar
-        run: npm run sync
 
       - name: Restaurar el keystore desde los secretos
         env:
@@ -66,7 +56,7 @@ jobs:
           MATHPAD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon \
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon \
             -PappVersionName="${{ steps.v.outputs.version }}" \
             -PappVersionCode="${{ steps.v.outputs.code }}"
 
