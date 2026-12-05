@@ -33,6 +33,16 @@ class EditsTest {
         assertEquals(listOf(1, 2, 3), ids(s))
     }
 
+    @Test fun deshacer_vuelve_a_su_procedimiento_aunque_se_vea_otro() {
+        var s = emptyState().addLine(null, false).first.setRaw(1, "x")
+        val first = s.activeDocId
+        val line = s.activeDoc.lines[0]
+        s = s.removeLine(1).addDoc("Otro")
+        s = s.insertLine(line, 0, first)
+        assertEquals(listOf("x"), s.docs.first { it.id == first }.lines.map { it.rawText })
+        assertEquals(0, s.activeDoc.lines.size)
+    }
+
     @Test fun mover() {
         assertEquals(listOf("b", "a", "c"), moveItem(listOf("a", "b", "c"), 0, 1))
         assertEquals(listOf("b", "c", "a"), moveItem(listOf("a", "b", "c"), 0, 2))

@@ -3,8 +3,8 @@ package com.sebas.mathpad.data
 // Cambios sobre el estado, puros: cada uno devuelve un AppState nuevo. Siempre sobre
 // el procedimiento activo, que es el único que se ve.
 
-private fun AppState.withDoc(f: (Doc) -> Doc) =
-    copy(docs = docs.map { if (it.id == activeDocId) f(it) else it })
+private fun AppState.withDoc(id: Double = activeDocId, f: (Doc) -> Doc) =
+    copy(docs = docs.map { if (it.id == id) f(it) else it })
 
 fun AppState.withLines(f: (List<Line>) -> List<Line>) = withDoc { it.copy(lines = f(it.lines)) }
 
@@ -23,8 +23,9 @@ fun AppState.toggleType(id: Int) = withLines { ls -> ls.map { if (it.id == id) i
 
 fun AppState.removeLine(id: Int) = withLines { ls -> ls.filter { it.id != id } }
 
-fun AppState.insertLine(line: Line, at: Int) =
-    withLines { ls -> ls.toMutableList().apply { add(at.coerceIn(0, size), line) } }
+// docId: deshacer devuelve la línea a su procedimiento aunque ya se esté viendo otro.
+fun AppState.insertLine(line: Line, at: Int, docId: Double = activeDocId) =
+    withDoc(docId) { d -> d.copy(lines = d.lines.toMutableList().apply { add(at.coerceIn(0, size), line) }) }
 
 // Fuera de rango o sin movimiento: igual que estaba. La usan los botones y el arrastre.
 fun <T> moveItem(list: List<T>, from: Int, to: Int): List<T> {

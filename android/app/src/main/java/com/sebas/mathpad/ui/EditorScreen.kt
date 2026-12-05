@@ -143,8 +143,8 @@ fun EditorScreen(model: EditorModel) {
                     val undo = model.delete(id) ?: return@Lines
                     scope.launch {
                         snackbar.currentSnackbarData?.dismiss()
-                        if (snackbar.showSnackbar("Línea ${undo.second + 1} borrada", "Deshacer", withDismissAction = true)
-                            == SnackbarResult.ActionPerformed) model.undoDelete(undo.first, undo.second)
+                        if (snackbar.showSnackbar("Línea ${undo.at + 1} borrada", "Deshacer", withDismissAction = true)
+                            == SnackbarResult.ActionPerformed) model.undoDelete(undo)
                     }
                 })
         }

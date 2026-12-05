@@ -66,18 +66,21 @@ class EditorModel(initial: AppState) {
         app = app.setRaw(id, text)
     }
 
+    class Deleted(val line: Line, val at: Int, val docId: Double)
+
     // Devuelve lo necesario para deshacer.
-    fun delete(id: Int): Pair<Line, Int>? {
+    fun delete(id: Int): Deleted? {
         val i = lines.indexOfFirst { it.id == id }
         if (i < 0) return null
-        val line = lines[i]
+        val gone = Deleted(lines[i], i, app.activeDocId)
         if (activeId == id) activate(null)
         app = app.removeLine(id)
-        return line to i
+        return gone
     }
 
-    fun undoDelete(line: Line, at: Int) {
-        app = app.insertLine(line, at)
+    fun undoDelete(d: Deleted) {
+        if (app.docs.none { it.id == d.docId }) return      // su procedimiento ya no existe
+        app = app.insertLine(d.line, d.at, d.docId)
     }
 
     fun move(from: Int, to: Int) {
