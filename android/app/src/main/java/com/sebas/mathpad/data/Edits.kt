@@ -24,8 +24,14 @@ fun AppState.toggleType(id: Int) = withLines { ls -> ls.map { if (it.id == id) i
 fun AppState.removeLine(id: Int) = withLines { ls -> ls.filter { it.id != id } }
 
 // docId: deshacer devuelve la línea a su procedimiento aunque ya se esté viendo otro.
-fun AppState.insertLine(line: Line, at: Int, docId: Double = activeDocId) =
-    withDoc(docId) { d -> d.copy(lines = d.lines.toMutableList().apply { add(at.coerceIn(0, size), line) }) }
+// El contador sube por encima de su id: tras «Vaciar» volvió a 1 y repetiría ids.
+fun AppState.insertLine(line: Line, at: Int, docId: Double = activeDocId) = withDoc(docId) { d ->
+    val l = if (d.lines.any { it.id == line.id }) line.copy(id = d.counter) else line
+    d.copy(lines = d.lines.toMutableList().apply { add(at.coerceIn(0, size), l) }, counter = maxOf(d.counter, l.id + 1))
+}
+
+// Lo que la migración trae tarde se suma: nunca pisa lo que el estudiante ya escribió.
+fun AppState.mergeLegacy(old: AppState) = copy(docs = docs + old.docs.filter { o -> docs.none { it.id == o.id } })
 
 // Fuera de rango o sin movimiento: igual que estaba. La usan los botones y el arrastre.
 fun <T> moveItem(list: List<T>, from: Int, to: Int): List<T> {

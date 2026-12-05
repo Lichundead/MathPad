@@ -43,6 +43,27 @@ class EditsTest {
         assertEquals(0, s.activeDoc.lines.size)
     }
 
+    // Revisión #1: vaciar y luego deshacer dejaba dos líneas con el mismo id.
+    @Test fun deshacer_tras_vaciar_no_repite_ids() {
+        var s = emptyState()
+        repeat(5) { s = s.addLine(null, false).first }
+        val line = s.activeDoc.lines[4]
+        s = s.removeLine(line.id).deleteDoc().insertLine(line, 0)
+        repeat(5) { s = s.addLine(null, false).first }
+        val ids = s.activeDoc.lines.map { it.id }
+        assertEquals(ids.distinct(), ids)
+    }
+
+    // Revisión #3: lo migrado tarde se suma, sin pisar lo que el estudiante ya escribió.
+    @Test fun migracion_tardia_suma_sin_pisar() {
+        val now = emptyState().addLine(null, false).first.setRaw(1, "nuevo")
+        val old = emptyState().renameDoc("Viejo").let { it.copy(docs = it.docs + now.docs) }   // uno repetido
+        val merged = now.mergeLegacy(old)
+        assertEquals(listOf("Procedimiento 1", "Viejo"), merged.docs.map { it.name })
+        assertEquals("nuevo", merged.activeDoc.lines[0].rawText)
+        assertEquals(now.activeDocId, merged.activeDocId, 0.0)
+    }
+
     @Test fun mover() {
         assertEquals(listOf("b", "a", "c"), moveItem(listOf("a", "b", "c"), 0, 1))
         assertEquals(listOf("b", "c", "a"), moveItem(listOf("a", "b", "c"), 0, 2))
