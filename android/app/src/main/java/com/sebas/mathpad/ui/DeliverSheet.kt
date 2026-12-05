@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +49,8 @@ import com.sebas.mathpad.export.renderPdf
 import com.sebas.mathpad.export.renderPng
 import com.sebas.mathpad.export.saveToDocuments
 import com.sebas.mathpad.export.share
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,10 +63,11 @@ private class Job(val ext: String, val mime: String, val docs: List<Doc>, val ma
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DeliverSheet(model: EditorModel, onClose: () -> Unit, message: (String) -> Unit) {
+// scope: el de la pantalla, no el de la hoja. Cerrar la hoja a mitad de una exportación
+// no la cancela, y el aviso «Guardado en…» sigue llegando.
+fun DeliverSheet(model: EditorModel, scope: CoroutineScope, onClose: () -> Unit, message: (String) -> Unit) {
     val context = LocalContext.current
     val fonts = rememberMathFonts()
-    val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var busy by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
@@ -99,7 +101,10 @@ fun DeliverSheet(model: EditorModel, onClose: () -> Unit, message: (String) -> U
             }
             busy = false
             result.onSuccess { path -> path?.let { message("Guardado en $it") }; onClose() }
-                .onFailure { message("No se pudo completar: ${it.message ?: it.javaClass.simpleName}") }
+                .onFailure {
+                    if (it is CancellationException) throw it      // se cerró la app: no es un error
+                    message("No se pudo completar: ${it.message ?: it.javaClass.simpleName}")
+                }
         }
     }
 

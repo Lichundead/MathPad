@@ -151,7 +151,7 @@ fun EditorScreen(model: EditorModel) {
     }
 
     if (docsOpen) DocsSheet(model, onClose = { docsOpen = false })
-    if (deliverOpen) DeliverSheet(model, onClose = { deliverOpen = false }) { msg ->
+    if (deliverOpen) DeliverSheet(model, scope, onClose = { deliverOpen = false }) { msg ->
         scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg, withDismissAction = true) }
     }
 }
@@ -162,6 +162,9 @@ private fun Lines(model: EditorModel, padding: PaddingValues, onDelete: (Int) ->
     val haptic = LocalHapticFeedback.current
     var dragId by remember { mutableStateOf<Int?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
+    // Tras mover, el índice que debe tener la fila arrastrada. Hasta que el layout lo
+    // refleje, visibleItemsInfo es viejo y otro movimiento desharía el anterior.
+    var expectIndex by remember { mutableStateOf<Int?>(null) }
 
     // La línea activa siempre a la vista: al crearla, al tocarla o al abrirse un teclado.
     LaunchedEffect(model.activeId, model.lines.size) {
@@ -187,19 +190,25 @@ private fun Lines(model: EditorModel, padding: PaddingValues, onDelete: (Int) ->
                     // Mantener pulsado y arrastrar reordena. Se mueve en vivo al cruzar a la vecina.
                     .pointerInput(line.id) {
                         detectDragGesturesAfterLongPress(
-                            onDragStart = { dragId = line.id; dragDy = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-                            onDragEnd = { dragId = null; dragDy = 0f },
-                            onDragCancel = { dragId = null; dragDy = 0f },
+                            onDragStart = { dragId = line.id; dragDy = 0f; expectIndex = null; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                            onDragEnd = { dragId = null; dragDy = 0f; expectIndex = null },
+                            onDragCancel = { dragId = null; dragDy = 0f; expectIndex = null },
                             onDrag = { change, amount ->
                                 change.consume()
                                 dragDy += amount.y
                                 val items = list.layoutInfo.visibleItemsInfo
                                 val cur = items.firstOrNull { it.key == line.id } ?: return@detectDragGesturesAfterLongPress
+                                if (expectIndex != null && cur.index != expectIndex) return@detectDragGesturesAfterLongPress
+                                expectIndex = null
                                 val center = cur.offset + dragDy + cur.size / 2
-                                val target = items.firstOrNull { it.key != line.id && center >= it.offset && center <= it.offset + it.size }
+                                // Solo líneas: el espacio final de la lista no es un destino.
+                                val target = items.firstOrNull {
+                                    it.key != line.id && it.index in model.lines.indices && center >= it.offset && center <= it.offset + it.size
+                                }
                                 if (target != null) {
                                     model.move(cur.index, target.index)
                                     dragDy += cur.offset - target.offset
+                                    expectIndex = target.index
                                 }
                             }
                         )
