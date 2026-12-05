@@ -1,65 +1,61 @@
-apply plugin: 'com.android.application'
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
 
 android {
-    namespace = "com.sebas.mathpad"
-    compileSdk = rootProject.ext.compileSdkVersion
-    defaultConfig {
-        applicationId "com.sebas.mathpad"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode project.hasProperty('appVersionCode') ? appVersionCode.toInteger() : 1
-        versionName project.hasProperty('appVersionName') ? appVersionName : "1.0"
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
-            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
-        }
+    namespace = 'com.sebas.mathpad'
+    // 37.2: lo exige Compose. Solo es contra qué API se compila; targetSdk sigue en 36.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
     }
-        signingConfigs {
+
+    defaultConfig {
+        applicationId = 'com.sebas.mathpad'   // el mismo de la v0.0.x: la V1 se instala encima
+        minSdk = 24
+        targetSdk = 36
+        versionCode = project.hasProperty('appVersionCode') ? appVersionCode.toInteger() : 1
+        versionName = project.hasProperty('appVersionName') ? appVersionName : '1.0.0'   // el release lo toma del tag vX.Y.Z
+    }
+
+    signingConfigs {
         release {
             def ks = file('release.keystore')
             if (ks.exists()) {
-                storeFile ks
-                storePassword System.getenv('MATHPAD_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('MATHPAD_KEY_ALIAS')
-                keyPassword System.getenv('MATHPAD_KEY_PASSWORD')
+                storeFile = ks
+                storePassword = System.getenv('MATHPAD_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('MATHPAD_KEY_ALIAS')
+                keyPassword = System.getenv('MATHPAD_KEY_PASSWORD')
             }
         }
     }
-        buildTypes {
+
+    buildTypes {
         release {
             if (file('release.keystore').exists()) {
-                signingConfig signingConfigs.release
+                signingConfig = signingConfigs.release
             }
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
-}
 
-repositories {
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
     }
 }
 
 dependencies {
-    implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
-    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
-    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
-    implementation project(':capacitor-android')
-    implementation project(':capacitor-cordova-android-plugins')
-}
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.activity:activity-compose:1.13.0'
 
-apply from: 'capacitor.build.gradle'
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20260814'   // Android trae org.json, la JVM de los tests no
 }

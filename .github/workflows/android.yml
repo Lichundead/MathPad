@@ -12,29 +12,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-          cache: "npm"
-
-      # Capacitor 8 necesita JDK 21
+      # Gradle 9.9 y AGP 9.5 corren sobre JDK 25. El Android SDK ya viene en el runner;
+      # la plataforma 37.2 que falte la descarga Gradle solo.
       - uses: actions/setup-java@v5
         with:
           distribution: "temurin"
-          java-version: "21"
+          java-version: "25"
           cache: "gradle"
 
-      - name: Instalar dependencias
-        run: npm ci
-
-      - name: Compilar CSS y sincronizar Capacitor
-        run: npm run sync
-
-      - name: Construir APK de debug
+      # Un test rojo corta aquí: no se publica un APK roto.
+      - name: Tests y APK de debug
         working-directory: android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
       - name: Publicar el APK como artefacto
         uses: actions/upload-artifact@v6
